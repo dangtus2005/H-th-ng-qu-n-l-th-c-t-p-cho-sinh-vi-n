@@ -6,12 +6,13 @@ import { activeCampaign, reportPhases, withCampaign } from '../utils/academic';
 import { campaignAccess, globalRole, integer } from '../utils/campaign-access';
 import { fail, text, uuid } from '../utils/validation';
 import { resultState } from '../utils/result-lock';
+import ExcelJS from 'exceljs';
 
 type DB = Pick<PoolClient, 'query'>;
 const internshipSlots = ['INTERNSHIP_LECTURER', 'INTERNSHIP_MENTOR'];
 function slots(type: string) {
   return [
-    ...(type === 'INTERNSHIP' ? [] : reportPhases),
+    ...(type === 'INTERNSHIP' ? [] : [...reportPhases,'THESIS_REVIEWER','THESIS_COUNCIL']),
     ...(type === 'THESIS' ? [] : internshipSlots),
   ];
 }
@@ -94,6 +95,11 @@ async function previewScores(db: DB, id: string, weights: Record<string, number>
       JOIN thesis_report_grades g ON g.submission_id=s.id AND g.student_id=tm.student_id
       JOIN rubric_templates rt ON rt.id=g.template_id
       UNION ALL
+      SELECT tm.student_id,g.slot,round(avg(g.total_score),2)::float,tm.assignment_id,NULL,string_agg(DISTINCT rt.name,', ')
+      FROM thesis_members tm JOIN defense_grades g ON g.assignment_id=tm.assignment_id AND g.student_id=tm.student_id
+      JOIN defense_schedules ds ON ds.assignment_id=tm.assignment_id AND ds.meeting_minutes_qa IS NOT NULL
+      JOIN rubric_templates rt ON rt.id=g.template_id GROUP BY tm.student_id,g.slot,tm.assignment_id
+      UNION ALL
       SELECT p.student_id,g.evaluator_role,g.total_score::float,p.placement_id,NULL,rt.name
       FROM placements p JOIN internship_rubric_grades g ON g.placement_id=p.placement_id
       JOIN rubric_templates rt ON rt.id=g.template_id
@@ -102,7 +108,7 @@ async function previewScores(db: DB, id: string, weights: Record<string, number>
       coalesce((SELECT jsonb_object_agg(s.slot,jsonb_build_object('score',s.score,'source_id',s.source_id,
         'version',s.version,'rubric',s.rubric)) FROM scores s WHERE s.student_id=u.id),'{}') AS scores
     FROM expected e JOIN users u ON u.id=e.student_id LEFT JOIN thesis_members tm ON tm.student_id=u.id
-    LEFT JOIN placements p ON p.student_id=u.id ORDER BY u.code,u.id`,
+    LEFT JOIN placements p ON p.student_id=u.id WHERE NOT EXISTS(SELECT FROM campaign_eligible_students x WHERE x.student_id=u.id AND x.campaign_id=$1 AND x.status='DROPPED_OUT') ORDER BY u.code,u.id`,
     [id, reportPhases],
   );
   return rows.map((row) => {
@@ -401,7 +407,7 @@ export const exportCsv = async (req: Request, res: Response) => {
         r.internship_late,
       ]),
     ];
-    return sendCsv(res, 'tien-do.csv', rows);
+    return sendCsv(req, res, 'tien-do.csv', rows);
   }
   const state = await resultState(pool, c.id);
   const rows = state?.published_at
@@ -429,10 +435,21 @@ export const exportCsv = async (req: Request, res: Response) => {
       state?.locked_at ? 'Đã khóa' : state?.published_at ? 'Đã công bố' : 'Dự kiến',
     ]),
   ];
-  sendCsv(res, 'bang-diem.csv', output);
+  await sendCsv(req, res, 'bang-diem.csv', output);
 };
 
-function sendCsv(res: Response, name: string, rows: unknown[][]) {
+async function sendCsv(req: Request, res: Response, name: string, rows: unknown[][]) {
+  if(req.query.format==='xlsx') {
+    const book=new ExcelJS.Workbook();
+    const sheet=book.addWorksheet('Báo cáo');
+    // Plain strings, never formula objects: user input cannot become an Excel formula.
+    rows.forEach(row=>sheet.addRow(row.map(v=>v==null?'':typeof v==='number'?v:String(v))));
+    sheet.getRow(1).font={bold:true};
+    sheet.columns.forEach(col=>{col.width=24;});
+    res.attachment(name.replace('.csv','.xlsx')).type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(Buffer.from(await book.xlsx.writeBuffer()));
+    return;
+  }
   res
     .attachment(name)
     .type('text/csv; charset=utf-8')
@@ -445,7 +462,8 @@ export const activity = async (req: Request, res: Response) => {
   const { rows } = await pool.query(
     `SELECT a.action,a.created_at,u.full_name AS actor,a.entity_table,a.entity_id
      FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id WHERE
-       (a.entity_table='campaigns' AND a.entity_id=$1 AND a.action IN ('SET_RESULT_WEIGHTS','PUBLISH_FINAL_GRADES','LOCK_CAMPAIGN_RESULTS'))
+       (a.entity_table='campaigns' AND a.entity_id=$1 AND a.action IN ('SET_RESULT_WEIGHTS','PUBLISH_FINAL_GRADES','LOCK_CAMPAIGN_RESULTS','BROADCAST_NOTICE'))
+       OR (a.entity_table='exception_requests' AND EXISTS(SELECT FROM exception_requests e WHERE e.id=a.entity_id AND e.campaign_id=$1))
        OR (a.entity_table='matching_runs' AND EXISTS(SELECT FROM matching_runs r WHERE r.id=a.entity_id AND r.campaign_id=$1))
        OR (a.entity_table='matching_offers' AND EXISTS(SELECT FROM matching_offers o WHERE o.id=a.entity_id AND o.campaign_id=$1))
        OR (a.entity_table='thesis_assignments' AND EXISTS(SELECT FROM thesis_assignments t WHERE t.id=a.entity_id AND t.campaign_id=$1))

@@ -260,8 +260,8 @@ export const listAudit = async (req: Request, res: Response): Promise<void> => {
   }
   const { rows } = await pool.query(
     `SELECT a.id,a.action,a.entity_table,a.entity_id,a.created_at,a.actor_role,u.full_name AS actor_name
-    FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.created_at DESC,a.id DESC LIMIT 50 OFFSET $1`,
-    [(page - 1) * 50],
+    FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id WHERE ($2='' OR position(lower($2) in lower(concat_ws(' ',a.action,a.entity_table,a.entity_id::text,u.full_name)))>0) ORDER BY a.created_at DESC,a.id DESC LIMIT 50 OFFSET $1`,
+    [(page - 1) * 50, String(req.query.filter ?? '').trim().slice(0,120)],
   );
   res.json(rows);
 };

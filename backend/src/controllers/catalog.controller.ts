@@ -39,8 +39,13 @@ export const listCampaigns = async (req: Request, res: Response): Promise<void> 
     JOIN academic_years ay ON ay.id=se.academic_year_id
     WHERE $1::boolean OR (c.faculty_id=$2::uuid AND ($3::uuid IS NULL OR c.id=$3)
       AND ($4::uuid IS NULL OR c.major_id=$4 OR c.major_id IS NULL)
-      AND ($5::uuid IS NULL OR m.department_id=$5 OR c.major_id IS NULL)) ORDER BY c.created_at DESC`,
-    [globalAccess(req), s.faculty_id, s.campaign_id, s.major_id, s.department_id],
+      AND ($5::uuid IS NULL OR m.department_id=$5 OR c.major_id IS NULL))
+      OR ($6='ENTERPRISE_MENTOR' AND ($2::uuid IS NULL OR c.faculty_id=$2) AND ($3::uuid IS NULL OR c.id=$3)
+        AND ($4::uuid IS NULL OR c.major_id=$4 OR c.major_id IS NULL)
+        AND ($5::uuid IS NULL OR m.department_id=$5 OR c.major_id IS NULL)
+        AND EXISTS(SELECT FROM internship_placements p WHERE p.campaign_id=c.id AND p.company_mentor_id=$7
+          AND p.status IN ('APPROVED','IN_PROGRESS','COMPLETED'))) ORDER BY c.created_at DESC`,
+    [globalAccess(req), s.faculty_id, s.campaign_id, s.major_id, s.department_id,req.user!.active_role,req.user!.sub],
   );
   res.json(rows);
 };

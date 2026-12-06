@@ -7,11 +7,12 @@ import { audit } from '../utils/audit';
 import { fail, text, uuid } from '../utils/validation';
 import { requireUnpublished } from '../utils/result-lock';
 
-const targets = ['THESIS_SUPERVISOR', 'INTERNSHIP_MENTOR', 'INTERNSHIP_LECTURER'];
-export const slots = [...reportPhases, 'INTERNSHIP_MENTOR', 'INTERNSHIP_LECTURER'];
+const defenseSlots = ['THESIS_REVIEWER','THESIS_COUNCIL'];
+const targets = [...defenseSlots, 'THESIS_SUPERVISOR', 'INTERNSHIP_MENTOR', 'INTERNSHIP_LECTURER'];
+export const slots = [...defenseSlots, ...reportPhases, 'INTERNSHIP_MENTOR', 'INTERNSHIP_LECTURER'];
 const slotTarget = (slot: string) => (reportPhases.includes(slot) ? 'THESIS_SUPERVISOR' : slot);
 const applicable = (campaign: any, slot: string) =>
-  reportPhases.includes(slot) ? campaign.type !== 'INTERNSHIP' : campaign.type !== 'THESIS';
+  !slot.startsWith('INTERNSHIP') ? campaign.type !== 'INTERNSHIP' : campaign.type !== 'THESIS';
 
 function manager(req: Request) {
   const user = req.user!;
@@ -87,6 +88,7 @@ export const create = async (req: Request, res: Response) => {
     title: text(c?.title, 'Tiêu chí', 150),
     max: integer(c?.max, 'Điểm tối đa', 1, 100),
     weight: integer(c?.weight, 'Trọng số', 1, 100),
+    levels: optionalText(c?.levels, 'Mức điểm và mô tả từng mức', 1000),
     guide: optionalText(c?.guide, 'Hướng dẫn chấm', 800),
   }));
   if (new Set(criteria.map((c) => c.title.toLowerCase())).size !== criteria.length)

@@ -83,6 +83,7 @@ export async function renderWishes(area, { api, esc, notify, role }) {
     const offerStatus = {
       PENDING: 'Chờ xác nhận',
       CONFIRMED: 'Đã xác nhận',
+      SUPERSEDED: 'Đã đổi đề tài',
       DECLINED: 'Đã từ chối',
       EXPIRED: 'Hết hạn',
     };

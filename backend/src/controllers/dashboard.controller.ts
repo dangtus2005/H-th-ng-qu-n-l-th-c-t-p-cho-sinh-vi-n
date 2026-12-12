@@ -28,7 +28,7 @@ export async function data(req: Request) {
     SELECT st.user_id FROM student_profiles st JOIN majors m ON m.id=st.major_id
     JOIN departments d ON d.id=m.department_id
     WHERE d.faculty_id=$2 AND ($3::uuid IS NULL OR d.id=$3) AND ($4::uuid IS NULL OR m.id=$4)
-      AND ($8::uuid IS NULL OR m.id=$8)
+      AND ($8::uuid IS NULL OR m.id=$8) AND ($11::uuid IS NULL OR m.id=$11)
   ), groups AS (
     SELECT g.id,a.id AS assignment_id,a.supervisor_id FROM student_groups g
     LEFT JOIN thesis_assignments a ON a.group_id=g.id AND a.campaign_id=g.campaign_id
@@ -44,7 +44,8 @@ export async function data(req: Request) {
         OR ($6='ENTERPRISE_MENTOR' AND p.company_mentor_id=$7))))
       AND ($9::uuid IS NULL OR p.supervisor_lecturer_id=$9) AND ($10::uuid IS NULL OR p.company_id=$10)
   ), people AS (
-    SELECT gm.student_id FROM group_members gm JOIN groups g ON g.id=gm.group_id WHERE gm.confirmation_status='CONFIRMED'
+    SELECT gm.student_id FROM group_members gm JOIN groups g ON g.id=gm.group_id
+    JOIN students st ON st.user_id=gm.student_id WHERE gm.confirmation_status='CONFIRMED'
     UNION SELECT student_id FROM placements
     UNION SELECT e.student_id FROM campaign_enrollments e JOIN students st ON st.user_id=e.student_id
       WHERE e.campaign_id=$1 AND $9::uuid IS NULL AND $10::uuid IS NULL AND ($5 OR ($6='STUDENT' AND e.student_id=$7))
@@ -63,6 +64,7 @@ export async function data(req: Request) {
     (SELECT count(*)::int FROM placements WHERE status IN ('APPROVED','IN_PROGRESS','COMPLETED')) AS placements,
     (SELECT count(*)::int FROM placements WHERE status='PENDING_VERIFICATION') AS waiting_placements,
     (SELECT count(*)::int FROM topics t WHERE t.campaign_id=$1 AND $10::uuid IS NULL
+      AND ($11::uuid IS NULL OR $8::uuid IS NULL OR $8=$11)
       AND ($9::uuid IS NULL OR t.supervisor_id=$9)
       AND ($5 OR ($6='LECTURER' AND t.supervisor_id=$7) OR ($6='STUDENT' AND t.status='APPROVED'))
       AND ($3::uuid IS NULL OR t.department_id=$3)
@@ -84,7 +86,7 @@ export async function data(req: Request) {
       FROM final_grades f JOIN people p ON p.student_id=f.student_id WHERE f.campaign_id=$1
         AND f.final_numeric_score IS NOT NULL AND ($5 OR f.is_published) AND ($6<>'STUDENT' OR f.student_id=$7)
       GROUP BY 1 ORDER BY 1) x),'[]') AS grades`,
-    [c.id,c.faculty_id,globalRole(req)?null:s.department_id,globalRole(req)?null:s.major_id,management,role,req.user!.sub,major,lecturer,company]);
+    [c.id,c.faculty_id,globalRole(req)?null:s.department_id,globalRole(req)?null:s.major_id,management,role,req.user!.sub,major,lecturer,company,c.major_id]);
   return {campaign:{id:c.id,name:c.name,type:c.type},role,generated_at:new Date().toISOString(),...rows[0],unmatched:rows[0].groups-rows[0].matched};
 }
 

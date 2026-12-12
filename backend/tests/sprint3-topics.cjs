@@ -266,6 +266,13 @@ async function cleanup() {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }
+  if (
+    process.env.QLTH_DISPOSABLE &&
+    /^qlth_functional_[a-f0-9]{20}$/.test(process.env.QLTH_DISPOSABLE) &&
+    (await pool.query('SELECT current_database() db')).rows[0].db === process.env.QLTH_DISPOSABLE
+  ) {
+    return pool.end(); // functional.cjs drops the complete isolated database.
+  }
   await pool.query(
     'DELETE FROM audit_logs WHERE actor_id=ANY($1::uuid[]) OR entity_id=ANY($2::uuid[])',
     [users, topics],
@@ -522,6 +529,22 @@ async function run() {
     await require('./sprint3-ui.cjs')({ base, campaignId: ids.campaign, student, lecturer });
   }
   console.log(`Sprint 3 topic workflow: ${assertions} assertions passed`);
+  if (process.env.QLTH_DISPOSABLE) {
+    assert.match(process.env.QLTH_DISPOSABLE, /^qlth_functional_[a-f0-9]{20}$/);
+    check(
+      (await pool.query('SELECT current_database() db')).rows[0].db,
+      process.env.QLTH_DISPOSABLE,
+    );
+    await require('./delivery-flow.cjs')({
+      base,
+      pool,
+      ids,
+      createUser,
+      prefix,
+      password,
+      ...fixtures,
+    });
+  }
 }
 
 async function completeWorkflow({ lecturer, student, ineligibleStudent: second, admin }) {
@@ -655,6 +678,10 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
     }),
     'Học kỳ 1 (2026–2027) · Đồ án',
   );
+  if (process.env.QLTH_DISPOSABLE) {
+    await call(root + '/enroll', student.token, {});
+    await call(root + '/enroll', second.token, {});
+  }
   const groupA = await call(
     root + '/groups',
     student.token,
@@ -727,9 +754,32 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
   await call(`${root}/lecturer-wishes/${wishA.id}/rank`, lecturer.token, { rank: 2 }, 200, 'PUT');
   await call(`${root}/lecturer-wishes/${wishB.id}/rank`, lecturer.token, { rank: 1 }, 200, 'PUT');
   await call(root + '/matching-runs', student.token, settings, 403);
-  const run = await call(root + '/matching-runs', admin.token, settings, 201);
+  let run = await call(root + '/matching-runs', admin.token, settings, 201);
   check(run.result.pairs.length, 2);
   check(run.result.pairs.find((p) => p.group_id === groupB.id).topic_id, first.id);
+  const adjust = (action, status = 201) =>
+    call(
+      root + '/matching-runs/' + run.id + '/adjust',
+      admin.token,
+      { action, group_id: groupA.id, topic_id: backup.id },
+      status,
+    );
+  run = await adjust('remove');
+  check(run.result.pairs.length, 1);
+  run = await adjust('assign');
+  check(run.result.pairs.find((p) => p.group_id === groupA.id).manual, true);
+  run = await adjust('lock');
+  await adjust('remove', 409);
+  const previous = run.id;
+  run = await call(root + '/matching-runs', admin.token, settings, 201);
+  check(run.result.pairs.find((p) => p.group_id === groupA.id).locked, true);
+  check((await call(groupPath(groupA), student.token)).offers.length, 0);
+  await call(
+    root + '/matching-runs/' + previous + '/publish',
+    admin.token,
+    { confirm_until: new Date(Date.now() + 3600000).toISOString() },
+    409,
+  );
   const confirmUntil = new Date(Date.now() + 3600000).toISOString();
   await call(`${root}/matching-runs/${run.id}/publish`, admin.token, {
     confirm_until: confirmUntil,

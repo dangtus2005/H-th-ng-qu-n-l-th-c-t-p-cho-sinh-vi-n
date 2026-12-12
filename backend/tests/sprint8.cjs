@@ -51,8 +51,8 @@ async function run(){
   const filteredBook=new(require('exceljs').Workbook)();await filteredBook.xlsx.load((await call(route+'/export?lecturer_id='+impossible,adminToken)).data);assert.equal(filteredBook.getWorksheet('Tổng hợp').getCell('B7').value,0);pass('Excel giữ nguyên bộ lọc');
   const [m]=await q("INSERT INTO campaign_milestones(campaign_id,phase,title,start_at,end_at,sequence_order) VALUES($1,'FINAL_SUBMISSION','Sprint 8 acceptance',now()-interval '1 day',now()+interval '1 day',99) ON CONFLICT(campaign_id,phase) DO UPDATE SET title=excluded.title RETURNING id",[a.campaign_id]);
   if(m){
-    await q('DELETE FROM submissions WHERE assignment_id=$1 AND milestone_id=$2',[a.id,m.id]);
-    await q('INSERT INTO submissions(assignment_id,milestone_id,submitted_by,version_number,is_late,late_minutes) VALUES($1,$2,$3,1,false,0),($1,$2,$3,2,true,30)',[a.id,m.id,a.leader_id]);
+    const [last]=await q('SELECT coalesce(max(version_number),0)::int AS v FROM submissions WHERE assignment_id=$1 AND milestone_id=$2',[a.id,m.id]);
+    await q('INSERT INTO submissions(assignment_id,milestone_id,submitted_by,version_number,is_late,late_minutes) VALUES($1,$2,$3,$4,false,0),($1,$2,$3,$5,true,30)',[a.id,m.id,a.leader_id,last.v+1,last.v+2]);
     const d=(await call(route,sv)).data;const report=d.reports.find(r=>r.phase==='FINAL_SUBMISSION');const [count]=await q('SELECT count(DISTINCT assignment_id)::int AS n FROM submissions WHERE assignment_id=$1 AND milestone_id=$2',[a.id,m.id]);assert.equal(report.thesis_submitted,count.n);assert.equal(report.thesis_late,count.n);pass('Đếm theo bài nộp mới nhất, không cộng các phiên bản');
   }
   await q('INSERT INTO final_grades(campaign_id,student_id,assignment_id,final_numeric_score,is_published) VALUES($1,$2,$3,8,false) ON CONFLICT(campaign_id,student_id) DO UPDATE SET final_numeric_score=8,is_published=false',[a.campaign_id,a.leader_id,a.id]);
@@ -81,7 +81,7 @@ async function run(){
     await page.locator('[data-dashboard-refresh]').click();await page.waitForFunction(()=>document.querySelector('[data-dashboard-content] h2')?.textContent.includes('<img'));
     assert.equal(await page.evaluate(()=>window.dashboardXss),undefined);assert.equal(await page.locator('[data-dashboard-content] h2 img').count(),0);pass('Escape HTML tên đợt, chặn XSS trong dashboard');
     await context.close();
-  }else pass('CHƯA KIỂM CHỨNG trình duyệt: thiếu PLAYWRIGHT_MODULE');
+  }else console.warn('SKIP trình duyệt: thiếu PLAYWRIGHT_MODULE');
   console.log('TOTAL '+checks+' checks');
   if(process.env.SPRINT8_ARTIFACT_DIR)fs.writeFileSync(path.join(process.env.SPRINT8_ARTIFACT_DIR,'results.json'),JSON.stringify({date:new Date().toISOString(),checks:log},null,2));
 }

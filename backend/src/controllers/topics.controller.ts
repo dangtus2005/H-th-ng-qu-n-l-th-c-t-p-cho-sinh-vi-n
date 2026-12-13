@@ -5,7 +5,7 @@ import { audit } from '../utils/audit';
 import { globalRole, integer } from '../utils/campaign-access';
 import { requireStaffPhase, thesisCampaign, thesisWrite } from '../utils/thesis-campaign';
 import { fail, text, uuid } from '../utils/validation';
-import { gateState } from './campaigns.controller';
+import { gateState } from '../services/campaign-gate';
 
 const reviewer = (req: Request) =>
   globalRole(req) || ['FACULTY_MANAGER', 'DEPT_HEAD'].includes(req.user!.active_role);

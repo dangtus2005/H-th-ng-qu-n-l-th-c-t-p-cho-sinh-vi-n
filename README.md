@@ -11,7 +11,7 @@ Cổng quản lý thực tập và khóa luận. Backend Express/TypeScript, Pos
 
 Trên PowerShell nếu `npm.ps1` bị chặn, dùng `npm.cmd` thay `npm`. Sau khi sửa TypeScript, dừng server bằng Ctrl+C rồi chạy lại lệnh dev để build lại.
 
-Không cần cài đặt hay chạy frontend riêng. Các file React/Vite rỗng còn lại là khung cũ và không được sử dụng; giao diện thực tế ở `frontend/index.html`, `frontend/src/app.js`, `frontend/src/sprint1.js`, `frontend/src/index.css`.
+Không cần cài đặt hay chạy frontend riêng. Giao diện chính nằm ở `frontend/index.html`, `frontend/src/app.js`, `frontend/src/sprint1.js`, `frontend/src/index.css`.
 
 Nếu terminal đang ở thư mục `frontend`, cũng có thể chạy `npm run dev`: lệnh này khởi động cùng ứng dụng backend + giao diện trên cổng 8000. Chỉ chạy một trong hai cách. Nếu `/health` trả OK nhưng trang chủ báo `Cannot GET /`, dừng tiến trình cũ bằng Ctrl+C rồi chạy lại để nạp mã mới. Mở `http://localhost:8000/`, không thêm `/frontend`.
 

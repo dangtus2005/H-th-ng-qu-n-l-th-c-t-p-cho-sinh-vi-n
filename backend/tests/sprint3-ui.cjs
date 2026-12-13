@@ -17,10 +17,19 @@ module.exports = async function ({ base, campaignId, student, lecturer }) {
         : page.setViewport({ width, height: 1000 });
     const waitTitle = (fn, value) =>
       pw ? page.waitForFunction(fn, value) : page.waitForFunction(fn, {}, value);
+    const setSession = async (token) => {
+      const cookie = { name: 'qlth_session', value: token, url: base, path: '/api/v1', httpOnly: true };
+      if (pw) {
+        const { url, ...properties } = cookie;
+        await page.context().addCookies([{ ...properties, domain: new URL(url).hostname }]);
+      } else {
+        await page.setCookie(cookie);
+      }
+    };
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(base + '/health');
-    await page.evaluate((token) => sessionStorage.setItem('access_token', token), student.token);
+    await setSession(student.token);
     await page.goto(base + '/#thesis-topics');
     await page.waitForSelector('[data-prep-campaign]');
     await select('[data-prep-campaign]', campaignId);
@@ -61,7 +70,7 @@ module.exports = async function ({ base, campaignId, student, lecturer }) {
         ),
       title,
     );
-    await page.evaluate((token) => sessionStorage.setItem('access_token', token), lecturer.token);
+    await setSession(lecturer.token);
     await page.reload();
     const review = `form[data-prep="review"][data-id="${topic.id}"]`;
     await page.waitForSelector(review, pw ? { state: 'attached' } : {});
@@ -99,7 +108,7 @@ module.exports = async function ({ base, campaignId, student, lecturer }) {
         ),
       title,
     );
-    await page.evaluate((token) => sessionStorage.setItem('access_token', token), student.token);
+    await setSession(student.token);
     await page.reload();
     await waitTitle(
       (title) =>

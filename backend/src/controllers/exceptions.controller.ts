@@ -2,11 +2,11 @@ import type { Request, Response } from 'express';
 import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
 import { activeCampaign, withCampaign } from '../utils/academic';
-import { campaignAccess, timestamp } from '../utils/campaign-access';
+import { campaignAccess, canManageCampaign, timestamp } from '../utils/campaign-access';
 import { requireUnpublished } from '../utils/result-lock';
 import { audit } from '../utils/audit';
 import { fail, text, uuid } from '../utils/validation';
-import { lecturers, manages } from './defense.controller';
+import { lecturers } from './defense.controller';
 
 const types = [
   'CHANGE_TOPIC',
@@ -70,7 +70,7 @@ async function options(db: DB, c: any) {
 export const list = async (req: Request, res: Response) => {
   const c = await campaignAccess(req, req.params.id),
     u = req.user!,
-    manager = manages(req),
+    manager = canManageCampaign(req),
     student = u.active_role === 'STUDENT';
   if (!manager && !student && u.active_role !== 'LECTURER') fail('Ngoài phạm vi xử lý đơn', 403);
   const rows = (
@@ -257,7 +257,7 @@ export const decide = async (req: Request, res: Response) => {
     } else {
       const step1 = e.status === 'PENDING' && !!e.payload_data.adviser;
       if (
-        step1 ? !(u.active_role === 'LECTURER' && u.sub === e.payload_data.adviser) : !manages(req)
+        step1 ? !(u.active_role === 'LECTURER' && u.sub === e.payload_data.adviser) : !canManageCampaign(req)
       )
         fail('Chưa đến lượt hoặc ngoài quyền duyệt', 403);
       if (decision === 'approve') {

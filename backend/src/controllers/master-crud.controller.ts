@@ -12,7 +12,7 @@ const tables = {
 } as const;
 
 function tableFor(req: Request) {
-  const key = req.path.split('/')[4] as keyof typeof tables;
+  const key = req.path.split('/')[1] as keyof typeof tables;
   return tables[key] || fail('Danh mục không hợp lệ');
 }
 

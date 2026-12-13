@@ -98,8 +98,13 @@ async function run() {
       [id, await req('bcryptjs').hash(password, 4)],
     );
     const s = await call('/auth/login', null, { email: u.email, password });
-    if (s.active_role.role_code !== role) throw Error('fixture role ' + s.active_role.role_code);
-    return s.access_token;
+    if (s.active_role.role_code === role) return s.access_token;
+    const selected = s.available_roles.find((item) => item.role_code === role);
+    assert(selected, 'fixture missing role ' + role);
+    const session = await call('/auth/switch-role', s.access_token, {
+      user_role_id: selected.user_role_id,
+    });
+    return session.access_token;
   }
   const gv = await login(a.supervisor_id, 'LECTURER'),
     sv = await login(a.leader_id, 'STUDENT');
@@ -506,7 +511,10 @@ async function run() {
         const page = await browser.newPage();
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await page.addInitScript((t) => sessionStorage.setItem('access_token', t), token);
+        await page.context().addCookies([{
+          name: 'qlth_session', value: token, domain: new URL(base).hostname,
+          path: '/api/v1', httpOnly: true,
+        }]);
         await page.goto(base.replace('/api/v1', '') + '/#' + pageName);
         await page.locator('[data-campaign]').selectOption(id);
         await page.getByText(content, { exact: true }).first().waitFor({ timeout: 7000 });

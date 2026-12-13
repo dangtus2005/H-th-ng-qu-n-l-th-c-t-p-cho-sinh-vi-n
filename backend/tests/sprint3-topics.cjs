@@ -781,9 +781,21 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
     409,
   );
   const confirmUntil = new Date(Date.now() + 3600000).toISOString();
-  await call(`${root}/matching-runs/${run.id}/publish`, admin.token, {
-    confirm_until: confirmUntil,
-  });
+  const publishRun = () =>
+    call(root + '/matching-runs/' + run.id + '/publish', admin.token, { confirm_until: confirmUntil });
+  const [, during] = await Promise.all([
+    publishRun(),
+    call(root + '/matching-runs', admin.token),
+    publishRun(),
+  ]);
+  check(during.active.id, run.id);
+  check(Boolean(during.history[0].published_at), Boolean(during.active.published_at));
+  check(
+    during.offers.filter((o) => o.run_id === run.id).length,
+    during.active.published_at ? run.result.pairs.length : 0,
+  );
+  const published = await call(root + '/matching-runs', admin.token);
+  check(published.offers.filter((o) => o.run_id === run.id).length, run.result.pairs.length);
   const offersA = (await call(groupPath(groupA), student.token)).offers;
   const offersB = (await call(groupPath(groupB), second.token)).offers;
   check(offersA.length, 1);

@@ -3,19 +3,11 @@ import type { Request, Response } from 'express';
 import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
 import { activeCampaign, pdf, withCampaign } from '../utils/academic';
-import { campaignAccess, globalRole, timestamp } from '../utils/campaign-access';
+import { campaignAccess, canManageCampaign, timestamp } from '../utils/campaign-access';
 import { requireUnpublished } from '../utils/result-lock';
 import { fail, text, uuid } from '../utils/validation';
 import { audit } from '../utils/audit';
 import { gradeScores, rubricFor } from './rubrics.controller';
-
-export function manages(req: Request) {
-  const u = req.user!;
-  return (
-    globalRole(req) ||
-    (u.active_role === 'FACULTY_MANAGER' && !u.scope.department_id && !u.scope.major_id)
-  );
-}
 
 const assignments = `SELECT a.*,g.name AS group_name,g.leader_id,t.title_vi,t.research_field,t.co_supervisor_id,
  u.full_name AS supervisor,rv.full_name AS reviewer,s.id AS schedule_id,s.start_time,s.end_time,
@@ -32,7 +24,7 @@ const assignments = `SELECT a.*,g.name AS group_name,g.leader_id,t.title_vi,t.re
 function visible(req: Request, a: any) {
   const u = req.user!;
   return (
-    manages(req) ||
+    canManageCampaign(req) ||
     (u.active_role === 'STUDENT' && a.students?.some((s: any) => s.id === u.sub)) ||
     (u.active_role === 'LECTURER' &&
       (u.sub === a.supervisor_id ||
@@ -75,7 +67,7 @@ export const list = async (req: Request, res: Response) => {
  AND ($2 OR g.evaluator_id=$3 OR ($4 AND g.student_id=$3 AND EXISTS(SELECT FROM final_grades f WHERE f.student_id=g.student_id AND f.campaign_id=$5 AND f.is_published)))`,
       [
         rows.map((a) => a.id),
-        manages(req),
+        canManageCampaign(req),
         req.user!.sub,
         req.user!.active_role === 'STUDENT',
         c.id,
@@ -83,12 +75,12 @@ export const list = async (req: Request, res: Response) => {
     )
   ).rows;
   res.json({
-    manager: manages(req),
+    manager: canManageCampaign(req),
     me: req.user!.sub,
     assignments: rows,
     templates,
     grades,
-    lecturers: manages(req) ? await lecturers(pool, c) : [],
+    lecturers: canManageCampaign(req) ? await lecturers(pool, c) : [],
   });
 };
 
@@ -214,7 +206,7 @@ export const change = async (req: Request, res: Response) => {
     let detail: Record<string, unknown> = {};
     switch (action) {
       case 'schedule':
-        if (!manages(req)) fail('Chỉ quản lý được xếp lịch', 403);
+        if (!canManageCampaign(req)) fail('Chỉ quản lý được xếp lịch', 403);
         await schedule(db, c, a, b);
         detail = { reviewer_id: b.reviewer_id, start_time: b.start_time, room: b.room };
         break;
@@ -317,7 +309,7 @@ export const change = async (req: Request, res: Response) => {
         break;
       }
       case 'accept':
-        if (!manages(req) && !(who.active_role === 'LECTURER' && who.sub === a.supervisor_id))
+        if (!canManageCampaign(req) && !(who.active_role === 'LECTURER' && who.sub === a.supervisor_id))
           fail('Chỉ khoa hoặc giảng viên hướng dẫn duyệt lưu chiểu', 403);
         if (!a.filename || a.approved_at) fail('Chưa có bản nộp cần duyệt', 409);
         await db.query(

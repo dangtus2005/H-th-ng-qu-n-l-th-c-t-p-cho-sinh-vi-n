@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
-import { campaignAccess, globalRole, integer } from '../utils/campaign-access';
+import { campaignAccess, canManageCampaign, integer } from '../utils/campaign-access';
 import {
   activeCampaign,
   isoDate,
@@ -13,7 +13,7 @@ import {
 } from '../utils/academic';
 import { audit } from '../utils/audit';
 import { email, fail, text, uuid } from '../utils/validation';
-import { gateState, targetStudent } from './campaigns.controller';
+import { gateState, targetStudent } from '../services/campaign-gate';
 import { eligibilityReason } from '../utils/eligibility';
 import { gradeScores, rubricFor } from './rubrics.controller';
 import { requireUnpublished, resultState } from '../utils/result-lock';
@@ -21,16 +21,12 @@ import { requireUnpublished, resultState } from '../utils/result-lock';
 type DB = Pick<PoolClient, 'query'>;
 const placed = ['APPROVED', 'IN_PROGRESS'];
 const role = (req: Request) => req.user!.active_role;
-const manages = (req: Request) =>
-  globalRole(req) ||
-  (role(req) === 'FACULTY_MANAGER' && !req.user!.scope.major_id && !req.user!.scope.department_id);
-
 function internship(campaign: any) {
   if (campaign.type === 'THESIS') fail('Đợt này dành cho đồ án', 403);
   return campaign;
 }
 function manage(req: Request) {
-  if (!manages(req)) fail('Chỉ quản lý toàn đợt thực tập được xử lý', 403);
+  if (!canManageCampaign(req)) fail('Chỉ quản lý toàn đợt thực tập được xử lý', 403);
 }
 function working(campaign: any) {
   if (!activeCampaign(campaign.status)) fail('Đợt chưa mở hoặc đã đóng', 403);
@@ -77,7 +73,7 @@ async function access(db: DB, req: Request, id?: string) {
          OR (p.status IN ('APPROVED','IN_PROGRESS','COMPLETED') AND
               (($4='LECTURER' AND p.supervisor_lecturer_id=$3) OR ($4='ENTERPRISE_MENTOR' AND p.company_mentor_id=$3))))
       ORDER BY p.created_at DESC,p.id`,
-    [campaign.id, id ?? null, me, current, manages(req)],
+    [campaign.id, id ?? null, me, current, canManageCampaign(req)],
   );
   if (id && !rows.length) fail('Không tìm thấy hồ sơ thực tập của bạn', 404);
   return { campaign, rows };
@@ -160,12 +156,12 @@ export const list = async (req: Request, res: Response) => {
   const { campaign, rows } = await access(pool, req);
   const me = req.user!.sub;
   const { rows: companies } =
-    manages(req) || role(req) === 'STUDENT'
+    canManageCampaign(req) || role(req) === 'STUDENT'
       ? await pool.query(
           `SELECT id,name,industry,address,contact_email,contact_phone,is_verified FROM companies
       WHERE managing_faculty_id=$1 AND ($2::boolean OR is_verified OR id IN (
         SELECT company_id FROM internship_placements WHERE campaign_id=$3 AND student_id=$4)) ORDER BY name,id`,
-          [campaign.faculty_id, manages(req), campaign.id, me],
+          [campaign.faculty_id, canManageCampaign(req), campaign.id, me],
         )
       : { rows: [] };
   const gate =
@@ -177,7 +173,7 @@ export const list = async (req: Request, res: Response) => {
   );
   let lecturers: any[] = [];
   let mentors: any[] = [];
-  if (manages(req)) {
+  if (canManageCampaign(req)) {
     ({ rows: lecturers } = await pool.query(
       `SELECT DISTINCT u.id,u.full_name,u.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id
        WHERE r.code='LECTURER' AND u.is_active AND ur.faculty_id=$1
@@ -205,7 +201,7 @@ export const list = async (req: Request, res: Response) => {
     gate,
     open: activeCampaign(campaign.status) && !(await resultState(pool, campaign.id))?.published_at,
     allow_self_find_company: campaign.allow_self_find_company,
-    manager: manages(req),
+    manager: canManageCampaign(req),
   });
 };
 
@@ -584,7 +580,7 @@ export const file = async (req: Request, res: Response) => {
     rows: [p],
   } = await access(pool, req, uuid(req.params.placementId, 'Hồ sơ'));
   const id = req.params.reportId;
-  if (!id && !manages(req) && role(req) !== 'STUDENT')
+  if (!id && !canManageCampaign(req) && role(req) !== 'STUDENT')
     fail('Chỉ sinh viên và quản lý được xem minh chứng', 403);
   const {
     rows: [doc],

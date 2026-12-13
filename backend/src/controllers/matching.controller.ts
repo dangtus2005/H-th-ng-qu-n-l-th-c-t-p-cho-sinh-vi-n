@@ -1,21 +1,17 @@
 import type { Request, Response } from 'express';
 import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
-import { gateState } from './campaigns.controller';
+import { gateState } from '../services/campaign-gate';
+import { requireUnpublished } from '../utils/result-lock';
 import { thesisCampaign, thesisWrite } from '../utils/thesis-campaign';
-import { globalRole, timestamp } from '../utils/campaign-access';
+import { canManageCampaign, timestamp } from '../utils/campaign-access';
 import { audit } from '../utils/audit';
 import { fail, uuid } from '../utils/validation';
 import { algorithms, criteria, matchingModel, solve, summarize } from '../services/matching';
 import type { Config, Input, Pair } from '../services/matching';
 
 function manager(req: Request) {
-  if (
-    !globalRole(req) &&
-    (req.user!.active_role !== 'FACULTY_MANAGER' ||
-      req.user!.scope.department_id ||
-      req.user!.scope.major_id)
-  ) {
+  if (!canManageCampaign(req)) {
     fail('Chỉ quản lý toàn đợt hoặc Khoa được điều phối ghép cặp', 403);
   }
 }
@@ -35,6 +31,21 @@ function config(body: any): Config {
 }
 
 type DB = Pick<PoolClient, 'query'>;
+async function readSnapshot<T>(read: (db: PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const result = await read(db);
+    await db.query('COMMIT');
+    return result;
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
 async function snapshot(
   db: DB,
   campaign: any,
@@ -157,9 +168,8 @@ async function saveRun(
   round: number,
   settings: Config,
   input: Input,
-  pairs: Pair[],
+  result: { pairs: Pair[]; stats: ReturnType<typeof summarize> },
 ) {
-  const result = { pairs, stats: summarize(input, settings, pairs) };
   const {
     rows: [run],
   } = await db.query(
@@ -177,21 +187,24 @@ async function saveRun(
 
 export const list = async (req: Request, res: Response) => {
   manager(req);
-  const campaign = await thesisCampaign(req);
-  const gate = await gateState(req, campaign.id, 'MATCHING');
-  const { rows: history } = await pool.query(
-    `SELECT id,round,created_at,published_at,config,result->'stats' AS stats
-     FROM matching_runs WHERE campaign_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,
-    [campaign.id],
-  );
-  const { rows: offers } = await pool.query(
-    `SELECT o.id,o.run_id,o.status,o.group_id,o.topic_id,c.round,g.name AS group_name,t.title_vi AS title,
-            (c.config->>'confirm_until')::timestamptz AS confirm_until
-     FROM matching_offers o JOIN matching_runs c ON c.id=o.run_id JOIN student_groups g ON g.id=o.group_id
-     JOIN topics t ON t.id=o.topic_id WHERE o.campaign_id=$1 ORDER BY c.round DESC,g.name,o.id`,
-    [campaign.id],
-  );
-  res.json({ gate, history, active: (await latest(pool, campaign.id)) ?? null, offers });
+  const data = await readSnapshot(async (db) => {
+    const campaign = await thesisCampaign(req, db);
+    const gate = await gateState(req, campaign.id, 'MATCHING', db);
+    const { rows: history } = await db.query(
+      `SELECT id,round,created_at,published_at,config,result->'stats' AS stats
+       FROM matching_runs WHERE campaign_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,
+      [campaign.id],
+    );
+    const { rows: offers } = await db.query(
+      `SELECT o.id,o.run_id,o.status,o.group_id,o.topic_id,c.round,g.name AS group_name,t.title_vi AS title,
+              (c.config->>'confirm_until')::timestamptz AS confirm_until
+       FROM matching_offers o JOIN matching_runs c ON c.id=o.run_id JOIN student_groups g ON g.id=o.group_id
+       JOIN topics t ON t.id=o.topic_id WHERE o.campaign_id=$1 ORDER BY c.round DESC,g.name,o.id`,
+      [campaign.id],
+    );
+    return { gate, history, active: (await latest(db, campaign.id)) ?? null, offers };
+  });
+  res.json(data);
 };
 
 export const detail = async (req: Request, res: Response) => {
@@ -210,15 +223,33 @@ export const detail = async (req: Request, res: Response) => {
 export const preview = async (req: Request, res: Response) => {
   manager(req);
   const settings = config(req.body);
-  const run = await thesisWrite(req, async (db, campaign) => {
+  const { previousId, wasPublished, round, input, locked } = await readSnapshot(async (db) => {
+    const campaign = await thesisCampaign(req, db);
+    await requireUnpublished(db, campaign.id);
     await openMatching(req, db, campaign);
     const previous = await latest(db, campaign.id);
-    const round = (previous?.round ?? 1) + (previous?.published_at ? 1 : 0);
     const input = await snapshot(db, campaign);
     if (!input.groups.length) fail('Không còn nhóm chưa được ghép trong đợt', 409);
     const locked: Pair[] =
       previous && !previous.published_at ? previous.result.pairs.filter((p: Pair) => p.locked) : [];
-    return saveRun(db, req, campaign.id, round, settings, input, solve(input, settings, locked));
+    return {
+      previousId: previous?.id,
+      wasPublished: Boolean(previous?.published_at),
+      round: (previous?.round ?? 1) + (previous?.published_at ? 1 : 0),
+      input,
+      locked,
+    };
+  });
+  const pairs = solve(input, settings, locked);
+  const result = { pairs, stats: summarize(input, settings, pairs) };
+  const run = await thesisWrite(req, async (db, campaign) => {
+    await openMatching(req, db, campaign);
+    const head = await latest(db, campaign.id);
+    if (head?.id !== previousId || Boolean(head?.published_at) !== wasPublished)
+      fail('Bản nháp đã thay đổi. Hãy tải lại trước khi chạy ghép.', 409);
+    if (!equivalent(input, await snapshot(db, campaign)))
+      fail('Dữ liệu ghép đã thay đổi. Hãy chạy lại bản nháp.', 409);
+    return saveRun(db, req, campaign.id, round, settings, input, result);
   });
   res.status(201).json(run);
 };
@@ -264,7 +295,10 @@ export const adjust = async (req: Request, res: Response) => {
     if (['assign', 'lock'].includes(action) && !matchingModel(input, head.config).fits(pairs)) {
       fail('Cặp không hợp lệ hoặc vượt sức chứa / hạn mức hướng dẫn', 409);
     }
-    return saveRun(db, req, campaign.id, head.round, head.config, input, pairs);
+    return saveRun(db, req, campaign.id, head.round, head.config, input, {
+      pairs,
+      stats: summarize(input, head.config, pairs),
+    });
   });
   res.status(201).json(run);
 };
@@ -290,21 +324,18 @@ export const publish = async (req: Request, res: Response) => {
     const pairs: Pair[] = head.result.pairs;
     const model = matchingModel(input, head.config);
     if (!pairs.length || !model.fits(pairs)) fail('Bản nháp chưa có cặp hợp lệ để công bố', 409);
-    for (const p of pairs) {
-      const supervisor = model.edge(p.group_id, p.topic_id)!.topic.supervisor_id;
-      await db.query(
-        `INSERT INTO matching_offers(run_id,campaign_id,group_id,topic_id,supervisor_id,method)
-         VALUES($1,$2,$3,$4,$5,$6)`,
-        [
-          id,
-          campaign.id,
-          p.group_id,
-          p.topic_id,
-          supervisor,
-          p.manual ? 'MANUAL_MATCH' : head.config.algorithm,
-        ],
-      );
-    }
+    const offers = pairs.map((p) => ({
+      group_id: p.group_id,
+      topic_id: p.topic_id,
+      supervisor_id: model.edge(p.group_id, p.topic_id)!.topic.supervisor_id,
+      method: p.manual ? 'MANUAL_MATCH' : head.config.algorithm,
+    }));
+    await db.query(
+      `INSERT INTO matching_offers(run_id,campaign_id,group_id,topic_id,supervisor_id,method)
+       SELECT $1,$2,o.group_id,o.topic_id,o.supervisor_id,o.method
+       FROM jsonb_to_recordset($3::jsonb) AS o(group_id uuid,topic_id uuid,supervisor_id uuid,method text)`,
+      [id, campaign.id, JSON.stringify(offers)],
+    );
     await db.query(
       `UPDATE matching_runs SET published_at=now(),config=config||jsonb_build_object('confirm_until',$2::text)
       WHERE id=$1`,

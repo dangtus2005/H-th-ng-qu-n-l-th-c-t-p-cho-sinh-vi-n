@@ -4,10 +4,10 @@ import { pool } from '../config/db';
 import { withCampaign } from '../utils/academic';
 import { fail, text, uuid } from '../utils/validation';
 import { audit } from '../utils/audit';
-import { manages } from '../controllers/defense.controller';
+import { canManageCampaign } from '../utils/campaign-access';
 
 export const broadcast = async (req: Request, res: Response) => {
-  if (!manages(req)) fail('Chỉ quản lý đợt gửi thông báo', 403);
+  if (!canManageCampaign(req)) fail('Chỉ quản lý đợt gửi thông báo', 403);
   const b = req.body ?? {},
     title = text(b.title, 'Tiêu đề', 250),
     content = text(b.content, 'Nội dung', 4000);

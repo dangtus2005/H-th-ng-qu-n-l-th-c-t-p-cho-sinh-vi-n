@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 process.env.JWT_SECRET = 'test-only-secret-with-at-least-32-bytes';
 const jwt = require('jsonwebtoken');
 const { pool } = require('../dist/config/db');
-const { authenticateJWT, requireRoles } = require('../dist/middlewares/rbac.middleware');
+const { authenticateJWT } = require('../dist/middlewares/auth.middleware');
+const { requireRoles } = require('../dist/middlewares/rbac.middleware');
 const { login, switchRole, changePassword } = require('../dist/controllers/auth.controller');
 const originalQuery = pool.query;
 after(async () => {
@@ -45,6 +46,9 @@ test('rejects absent, malformed, forged, expired and incomplete tokens before qu
     `Bearer ${sign(user, 'wrong-secret')}`,
     `Bearer ${sign(user, undefined, { expiresIn: -1 })}`,
     `Bearer ${sign({ sub: 'user-1' })}`,
+    `Bearer ${sign({ ...user, jti: '' })}`,
+    `Bearer ${sign({ ...user, active_role: '' })}`,
+    `Bearer ${sign({ ...user, code: '' })}`,
     `Bearer ${jwt.sign(user, process.env.JWT_SECRET)}`,
   ]) {
     const req = { headers: { authorization: header }, user };
@@ -161,4 +165,33 @@ test('updating the last active administrator rolls back the entire change', asyn
   assert.ok(queries.includes('ROLLBACK'));
   assert.ok(!queries.includes('COMMIT'));
   assert.ok(released);
+});
+
+test('rate limits concurrent login attempts by normalized email and IP and refunds successes', () => {
+  const { EventEmitter } = require('node:events');
+  const { loginLimit, apiLimit } = require('../dist/middlewares/rate-limit.middleware');
+  function attempt(ip, email, limit = loginLimit) {
+    const res = Object.assign(new EventEmitter(), response(), {
+      setHeader(name, value) {
+        assert.equal(name, 'Retry-After');
+        assert.ok(value > 0);
+      },
+    });
+    limit({ ip, body: { email } }, res, () => {});
+    return res;
+  }
+  for (let i = 0; i < 15; i++) {
+    const success = attempt('ip-a', 'one@example.invalid');
+    assert.equal(success.statusCode, 200);
+    success.emit('finish');
+  }
+  for (let i = 0; i < 10; i++)
+    assert.equal(attempt('ip-a', 'one@example.invalid').statusCode, 200);
+  assert.equal(attempt('ip-b', ' ONE@example.invalid ').statusCode, 429);
+  for (let i = 0; i < 50; i++)
+    assert.equal(attempt('ip-c', i + '@example.invalid').statusCode, 200);
+  assert.equal(attempt('ip-c', 'other@example.invalid').statusCode, 429);
+  for (let i = 0; i < 1200; i++) assert.equal(attempt('ip-a', '', apiLimit).statusCode, 200);
+  assert.equal(attempt('ip-a', '', apiLimit).statusCode, 429);
+  assert.equal(attempt('ip-b', '', apiLimit).statusCode, 200);
 });

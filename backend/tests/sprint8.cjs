@@ -30,7 +30,7 @@ async function run(){
   server=require('../dist/server').app.listen(0,'127.0.0.1');await new Promise(ok=>server.once('listening',ok));
   const origin='http://127.0.0.1:'+server.address().port,base=origin+'/api/v1';
   async function call(route,token,status=200,body){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const isJson=r.headers.get('content-type')?.includes('application/json');const data=isJson?await r.json():Buffer.from(await r.arrayBuffer());assert.equal(r.status,status,route+': '+(isJson?JSON.stringify(data):'binary'));return{r,data};}
-  async function login(id,role){const password=require('node:crypto').randomUUID();const [u]=await q('UPDATE users SET password_hash=$2,is_active=true WHERE id=$1 RETURNING email',[id,await require('bcryptjs').hash(password,4)]);let{data}=await call('/auth/login',null,200,{email:u.email,password});if(data.active_role.role_code!==role){const r=data.available_roles.find(r=>r.role_code===role);assert(r);data=(await call('/auth/switch-role',data.access_token,200,{user_role_id:r.id})).data;}return data.access_token;}
+  async function login(id,role){const password=require('node:crypto').randomUUID();const [u]=await q('UPDATE users SET password_hash=$2,is_active=true WHERE id=$1 RETURNING email',[id,await require('bcryptjs').hash(password,4)]);let{data}=await call('/auth/login',null,200,{email:u.email,password});if(data.active_role.role_code!==role){const r=data.available_roles.find(r=>r.role_code===role);assert(r);data=(await call('/auth/switch-role',data.access_token,200,{user_role_id:r.user_role_id})).data;}return data.access_token;}
   const [manager]=await q("SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.code='SYSTEM_ADMIN' LIMIT 1");
   const adminToken=await login(manager.user_id,'SYSTEM_ADMIN'),sv=await login(a.leader_id,'STUDENT'),gv=await login(a.supervisor_id,'LECTURER');
   const route='/campaigns/'+a.campaign_id+'/dashboard';
@@ -66,7 +66,7 @@ async function run(){
   assert.equal(excel.r.headers.get('cache-control'),'no-store');assert.equal(excel.r.headers.get('x-content-type-options'),'nosniff');pass('Header chống lưu cache dữ liệu và chống MIME sniffing');
   if(process.env.PLAYWRIGHT_MODULE){
     const {chromium}=require(process.env.PLAYWRIGHT_MODULE);browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
-    const context=await browser.newContext();await context.addInitScript(token=>sessionStorage.setItem('access_token',token),adminToken);
+    const context=await browser.newContext();await context.addCookies([{name:'qlth_session',value:adminToken,domain:new URL(origin).hostname,path:'/api/v1',httpOnly:true}]);
     const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(origin+'/#dashboard');await page.locator('[data-dashboard-content] .data-table').waitFor();
     await page.locator('[data-dashboard-campaign]').selectOption(a.campaign_id);await page.waitForFunction(name=>document.querySelector('[data-dashboard-content] h2')?.textContent===name,all.campaign.name);

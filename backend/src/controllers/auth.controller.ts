@@ -5,6 +5,12 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../config/db';
 import { JWT_SECRET } from '../config/env';
 import type { JwtUserPayload, RoleScopeItem } from '../types/auth.types';
+import {
+  clearWebSession,
+  sendSession,
+  sessionCookie,
+  webSessionInfo,
+} from '../middlewares/web-session.middleware';
 import { audit } from '../utils/audit';
 
 async function getUserRoleScopes(
@@ -76,6 +82,7 @@ export async function createSsoSession(userId: string) {
     await client.query('UPDATE users SET last_login_at=NOW() WHERE id=$1', [user.id]);
     const result = {
       access_token: accessToken(user, role, id, expires),
+      expires_at: expires,
       user,
       active_role: role,
       available_roles: roles,
@@ -132,8 +139,9 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     await client.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
     const token = accessToken(user, role, sessionId, expiresAt);
     await client.query('COMMIT');
-    res.json({
+    sendSession(req, res, {
       access_token: token,
+      expires_at: expiresAt,
       user: { id: user.id, code: user.code, email: user.email, full_name: user.full_name },
       active_role: role,
       available_roles: roles,
@@ -154,7 +162,7 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
   );
   const roles = await getUserRoleScopes(req.user!.sub);
   const { rows: sessions } = await pool.query(
-    'SELECT user_role_id FROM auth_sessions WHERE id = $1 AND expires_at > NOW()',
+    'SELECT user_role_id, expires_at FROM auth_sessions WHERE id = $1 AND expires_at > NOW()',
     [req.user!.jti],
   );
   const role = roles.find((r) => r.user_role_id === sessions[0]?.user_role_id);
@@ -162,7 +170,13 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
     res.status(401).json({ message: 'Phiên đăng nhập không còn hợp lệ' });
     return;
   }
-  res.json({ user: rows[0], active_role: role, available_roles: roles });
+  const token = req.headers.authorization === undefined ? sessionCookie(req) : undefined;
+  res.json({
+    user: rows[0],
+    active_role: role,
+    available_roles: roles,
+    ...(token && webSessionInfo(token, sessions[0].expires_at)),
+  });
 };
 
 export const switchRole = async (req: Request, res: Response): Promise<void> => {
@@ -194,8 +208,9 @@ export const switchRole = async (req: Request, res: Response): Promise<void> => 
     res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn' });
     return;
   }
-  res.json({
+  sendSession(req, res, {
     access_token: accessToken(user, role, req.user!.jti, sessions[0].expires_at),
+    expires_at: sessions[0].expires_at,
     user,
     active_role: role,
     available_roles: roles,
@@ -207,6 +222,7 @@ export const logout = async (req: Request, res: Response): Promise<void> => {
     req.user!.jti,
     req.user!.sub,
   ]);
+  clearWebSession(req, res);
   res.json({ message: 'Đã đăng xuất' });
 };
 
@@ -243,6 +259,7 @@ export const changePassword = async (req: Request, res: Response): Promise<void>
     await client.query('DELETE FROM password_resets WHERE user_id = $1', [req.user!.sub]);
     await audit(client, req, 'CHANGE_PASSWORD', 'users', req.user!.sub);
     await client.query('COMMIT');
+    clearWebSession(req, res);
     res.json({ message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên tất cả thiết bị.' });
   } catch (error) {
     await client.query('ROLLBACK');

@@ -130,6 +130,46 @@ async function cleanup() {
   await pool.end();
 }
 
+async function checkWebSession() {
+  const headers = { 'Content-Type': 'application/json', 'X-QLTH-Web': '1', Origin: base };
+  const post = (route, body, extra = {}) => fetch(base + '/api/v1/auth/' + route, {
+    method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body),
+  });
+  const credentials = { email, password };
+  check((await post('login', credentials, { Origin: 'https://example.invalid' })).status, 403);
+  const login = await post('login', credentials);
+  check(login.status, 200);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly/i);
+  assert.match(cookie, /SameSite=Strict/i);
+  const session = await login.json();
+  check(session.access_token, undefined);
+  const Cookie = cookie.split(';')[0];
+  const me = () => fetch(base + '/api/v1/auth/me', { headers: { Cookie } });
+  const restored = await (await me()).json();
+  assert.ok(restored.csrf_token && Date.parse(restored.expires_at) > Date.now());
+  check(restored.csrf_token, session.csrf_token);
+  check((await post('logout', {}, { Cookie })).status, 403);
+  check((await post('logout', {}, { Cookie, 'X-CSRF-Token': 'invalid' })).status, 403);
+  const role = session.available_roles.find((r) => r.role_code === 'DEPT_HEAD');
+  const switched = await post('switch-role', { user_role_id: role.user_role_id }, {
+    Cookie, 'X-CSRF-Token': session.csrf_token,
+  });
+  check(switched.status, 200);
+  const profile = await switched.json();
+  check(profile.access_token, undefined);
+  check(profile.active_role.role_code, 'DEPT_HEAD');
+  const nextCookie = switched.headers.get('set-cookie').split(';')[0];
+  check((await me()).status, 401);
+  const logout = await post('logout', {}, {
+    Cookie: nextCookie, 'X-CSRF-Token': profile.csrf_token,
+  });
+  check(logout.status, 200);
+  assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
+  const afterLogout = await fetch(base + '/api/v1/auth/me', { headers: { Cookie: nextCookie } });
+  check(afterLogout.status, 401);
+}
+
 async function run() {
   const migrations = path.join(__dirname, '../migrations');
   for (const file of (await fs.readdir(migrations))
@@ -199,6 +239,7 @@ async function run() {
   check((await fetch(base)).status, 200, 'frontend');
   check((await fetch(`${base}/src/app.js`)).status, 200, 'frontend JS');
   await call('/master-data/faculties', null, null, 401);
+  await checkWebSession();
   await call('/auth/login', null, { email, password: 'wrong-password' }, 401);
   const admin = await call('/auth/login', null, { email: `admin_${email}`, password });
   let member = await call('/auth/login', null, { email, password });

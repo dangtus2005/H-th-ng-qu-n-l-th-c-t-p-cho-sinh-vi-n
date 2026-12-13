@@ -5,7 +5,7 @@ import { audit } from '../utils/audit';
 import { eligibilityReason } from '../utils/eligibility';
 import { thesisCampaign, thesisWrite } from '../utils/thesis-campaign';
 import { fail, text, uuid } from '../utils/validation';
-import { gateState, targetStudent } from './campaigns.controller';
+import { gateState, targetStudent } from '../services/campaign-gate';
 
 function student(req: Request) {
   if (req.user!.active_role !== 'STUDENT') fail('Chỉ sinh viên quản lý nhóm đồ án', 403);

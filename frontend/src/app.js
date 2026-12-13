@@ -12,7 +12,8 @@ import { extraPages, renderExtra, recoveryHTML, setupExtras } from './sprint1.js
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
 const API = '/api/v1';
-let token = sessionStorage.getItem('access_token');
+// Remove tokens left by the previous web client.
+sessionStorage.removeItem('access_token');
 let session = null;
 let generation = 0;
 let expiryTimer;
@@ -149,58 +150,49 @@ function notify(message, error = false) {
 }
 
 function clearSession() {
-  token = null;
   session = null;
-  sessionStorage.removeItem('access_token');
   clearTimeout(expiryTimer);
   generation++;
 }
 
 function saveSession(data) {
-  session = data;
-  if (data.access_token) {
-    token = data.access_token;
-    sessionStorage.setItem('access_token', token);
-  }
-  clearTimeout(expiryTimer);
-  try {
-    const { exp } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    expiryTimer = setTimeout(
-      () => {
-        clearSession();
-        showLogin();
-        notify('Phiên đã hết hạn. Vui lòng đăng nhập lại.', true);
-      },
-      Math.max(0, exp * 1000 - Date.now()),
-    );
-  } catch {
+  const expires = Date.parse(data.expires_at);
+  if (!data.csrf_token || !Number.isFinite(expires)) {
     clearSession();
     throw new Error('Phiên đăng nhập không hợp lệ');
   }
+  session = data;
+  clearTimeout(expiryTimer);
+  expiryTimer = setTimeout(() => {
+    clearSession();
+    showLogin();
+    notify('Phiên đã hết hạn. Vui lòng đăng nhập lại.', true);
+  }, Math.max(0, expires - Date.now()));
 }
 
 async function request(endpoint, { method = 'GET', body, signal } = {}) {
-  const currentToken = token;
-  const headers = {};
-  if (currentToken) {
-    headers.Authorization = `Bearer ${currentToken}`;
+  const currentSession = session;
+  const headers = { 'X-QLTH-Web': '1' };
+  if (currentSession && method !== 'GET') {
+    headers['X-CSRF-Token'] = currentSession.csrf_token;
   }
   if (body && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(`${API}${endpoint}`, {
     method,
+    credentials: 'same-origin',
     headers,
     body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
     signal,
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    if (response.status === 401 && currentToken && currentToken === token) {
+    if (response.status === 401 && currentSession && currentSession === session) {
       clearSession();
       showLogin();
     }
-    throw new Error(data.message || `Yêu cầu thất bại (${response.status})`);
+    throw Object.assign(new Error(data.message || `Yêu cầu thất bại (${response.status})`), { status: response.status });
   }
   return response;
 }
@@ -979,15 +971,11 @@ async function start() {
     notify('Đã liên kết tài khoản trường.');
   }
 
-  if (!token) {
-    showLogin();
-    return;
-  }
   try {
     saveSession(await api('/auth/me'));
     await render();
   } catch (error) {
-    if (token) {
+    if (error.status !== 401) {
       app.innerHTML = /* HTML */ `<main id="main" class="loading">
         <h1>Chưa thể mở phiên làm việc</h1>
         <p>${esc(error.message)}</p>
@@ -996,7 +984,6 @@ async function start() {
       document.querySelector('#restore').onclick = start;
     } else {
       showLogin();
-      notify(error.message, true);
     }
   }
 }

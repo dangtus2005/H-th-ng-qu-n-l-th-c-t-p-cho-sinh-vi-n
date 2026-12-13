@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { pool } from '../config/db';
+import { sendSession } from '../middlewares/web-session.middleware';
 import { createSsoSession } from './auth.controller';
 import { fail, text } from '../utils/validation';
 import { audit } from '../utils/audit';
@@ -258,7 +259,7 @@ export const exchange = async (req: Request, res: Response) => {
   }
   tickets.delete(key);
   res.clearCookie('qlth_sso', { path: '/api/v1/auth/sso' });
-  res.json(await createSsoSession(value.userId));
+  sendSession(req, res, await createSsoSession(value.userId));
 };
 
 export const link = async (req: Request, res: Response) => {

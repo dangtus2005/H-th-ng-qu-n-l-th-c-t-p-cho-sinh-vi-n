@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
 import { audit } from '../utils/audit';
 import { activeCampaign, reportPhases, withCampaign } from '../utils/academic';
-import { campaignAccess, globalRole, integer } from '../utils/campaign-access';
+import { campaignAccess, canManageCampaign, integer } from '../utils/campaign-access';
 import { fail, text, uuid } from '../utils/validation';
 import { resultState } from '../utils/result-lock';
 import ExcelJS from 'exceljs';
@@ -16,15 +16,8 @@ function slots(type: string) {
     ...(type === 'THESIS' ? [] : internshipSlots),
   ];
 }
-function manages(req: Request) {
-  const { active_role, scope } = req.user!;
-  return (
-    globalRole(req) ||
-    (active_role === 'FACULTY_MANAGER' && !scope.department_id && !scope.major_id)
-  );
-}
 function manager(req: Request) {
-  if (!manages(req)) fail('Chỉ quản lý toàn đợt được thao tác', 403);
+  if (!canManageCampaign(req)) fail('Chỉ quản lý toàn đợt được thao tác', 403);
 }
 
 async function summary(db: DB, c: any) {
@@ -144,7 +137,7 @@ async function publishedGrades(db: DB, id: string, student: string | null = null
 export const list = async (req: Request, res: Response) => {
   const c = await campaignAccess(req, req.params.id);
   const state = await resultState(pool, c.id);
-  if (!manages(req)) {
+  if (!canManageCampaign(req)) {
     if (req.user!.active_role !== 'STUDENT') fail('Không có quyền xem kết quả đợt', 403);
     return res.json({
       manager: false,

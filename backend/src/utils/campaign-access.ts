@@ -5,6 +5,14 @@ import { fail, uuid } from './validation';
 export const globalRole = (req: Request) =>
   ['SYSTEM_ADMIN', 'TRAINING_DEPT'].includes(req.user!.active_role);
 
+export function canManageCampaign(req: Request) {
+  const u = req.user!;
+  return (
+    globalRole(req) ||
+    (u.active_role === 'FACULTY_MANAGER' && !u.scope.department_id && !u.scope.major_id)
+  );
+}
+
 export async function campaignAccess(
   req: Request,
   id: unknown,

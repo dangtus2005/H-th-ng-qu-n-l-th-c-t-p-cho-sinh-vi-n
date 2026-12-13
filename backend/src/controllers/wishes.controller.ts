@@ -5,7 +5,7 @@ import { audit } from '../utils/audit';
 import { campaignAccess, integer } from '../utils/campaign-access';
 import { fail, text, uuid } from '../utils/validation';
 import { thesisWrite } from '../utils/thesis-campaign';
-import { gateState } from './campaigns.controller';
+import { gateState } from '../services/campaign-gate';
 import { groupOffers } from './matching.controller';
 
 type DB = Pick<PoolClient, 'query'>;

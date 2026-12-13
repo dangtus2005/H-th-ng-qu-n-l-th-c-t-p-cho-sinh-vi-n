@@ -2,8 +2,10 @@ import { icon, pageIcons, enhanceUI } from './ui.js';
 import { sprint2Pages, renderSprint2, setupSprint2 } from './sprint2.js';
 import { renderWishes } from './wishes.js';
 import { renderMatching } from './matching.js';
+import { renderDefense } from './defense.js';
 import { renderAcademic } from './academic.js';
 import { renderResults } from './results.js';
+import { renderDashboard } from './dashboard.js';
 import { renderThesisPrep } from './thesis-prep.js';
 import { renderTopicWorkflow } from './topic-workflow.js';
 import { extraPages, renderExtra, recoveryHTML, setupExtras } from './sprint1.js';
@@ -19,11 +21,14 @@ let masterRows = [];
 let editingMaster = null;
 let ssoProviders = [];
 const titles = {
+  dashboard: ['Dashboard', 'Thống kê tiến độ và xuất báo cáo theo phạm vi của bạn.'],
   ...sprint2Pages,
   wishes: ['Nguyện vọng đề tài', 'Đăng ký đề tài và theo dõi kết quả ghép cặp.'],
   matching: ['Điều phối ghép cặp', 'Chạy thử, điều chỉnh và công bố kết quả.'],
   'thesis-reports': ['Báo cáo đồ án', 'Nộp báo cáo, xem phản hồi và chấm theo rubric.'],
   internships: ['Thực tập', 'Hồ sơ, nhật ký, báo cáo và đánh giá thực tập.'],
+  defense: ['Hội đồng bảo vệ','Phản biện, lịch bảo vệ, phiếu chấm và lưu chiểu.'],
+  exceptions: ['Đơn và thông báo đợt','Gửi đơn, theo dõi và xử lý theo đợt.'],
   rubrics: ['Thư viện rubric', 'Tạo tiêu chí dùng chung và gắn vào từng đợt.'],
   results: ['Tổng kết đợt', 'Theo dõi tiến độ, điểm và phúc khảo.'],
   notifications: ['Thông báo', 'Xem cập nhật của bạn.'],
@@ -59,6 +64,7 @@ const brand = /* HTML */ `<div class="brand">
 
 function navigation(currentPage) {
   const groups = [
+    ['TỔNG QUAN', ['dashboard']],
     ['QUẢN TRỊ', ['users', 'bulk-import', 'audit']],
     [
       'DANH MỤC ĐÀO TẠO',
@@ -77,13 +83,15 @@ function navigation(currentPage) {
         'thesis-reports',
       ],
     ],
-    ['THỰC TẬP & ĐÁNH GIÁ', ['internships', 'rubrics', 'results']],
+    ['THỰC TẬP & ĐÁNH GIÁ', ['internships', 'rubrics', 'defense', 'exceptions', 'results']],
     ['CÁ NHÂN', ['profile', 'notifications', 'account']],
   ];
   return groups
     .map(([label, keys]) => {
       const role = session.active_role.role_code;
       const visible = keys.filter((key) => {
+        if (['defense','exceptions'].includes(key)) return ['LECTURER','STUDENT'].includes(role) || managers() ||
+          (role === 'FACULTY_MANAGER' && !session.active_role.department_id && !session.active_role.major_id);
         if (['wishes', 'thesis-reports'].includes(key))
           return ['STUDENT', 'LECTURER'].includes(role);
         if (['matching', 'rubrics', 'internships', 'results'].includes(key))
@@ -377,6 +385,14 @@ async function render() {
   const area = app.querySelector('#page-content');
   area.dataset.page = currentPage;
   try {
+    if (['defense','exceptions'].includes(currentPage)) {
+      await renderDefense(currentPage, area, { api, request, esc, notify, role: session.active_role.role_code });
+      return;
+    }
+    if (currentPage === 'dashboard') {
+      await renderDashboard(area, {api,request,esc,notify});
+      return;
+    }
     if (['results', 'notifications'].includes(currentPage)) {
       await renderResults(currentPage, area, { api, request, esc, notify });
       return;

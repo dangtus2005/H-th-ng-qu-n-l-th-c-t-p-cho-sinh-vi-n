@@ -7,6 +7,7 @@
     "migrate": "node scripts/migrate.cjs",
     "test:integration": "npm run build && node tests/integration.cjs",
     "test:sprint3": "npm run build && node tests/sprint3-topics.cjs",
+    "test:sprint8": "npm run build && node tests/sprint8.cjs",
     "dev": "npm run build && npm start",
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.json",

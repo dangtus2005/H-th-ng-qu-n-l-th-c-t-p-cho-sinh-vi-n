@@ -5,6 +5,7 @@ let records = [];
 let userPage = 1;
 let userSearch = '';
 let auditPage = 1;
+let auditFilter = '';
 let editingUser = null;
 let editingCatalog = null;
 let working = false;
@@ -159,12 +160,12 @@ export async function renderExtra(page, area) {
     return;
   }
   if (page === 'audit') {
-    const rows = await c.api(`/admin/audit?page=${auditPage}`);
+    const rows = await c.api(`/admin/audit?page=${auditPage}&filter=${encodeURIComponent(auditFilter)}`);
     if (!area.isConnected) {
       return;
     }
     area.innerHTML = /* HTML */ `<section class="panel">
-      <div class="panel-header"><h2>Nhật ký thay đổi</h2></div>
+      <div class="panel-header"><h2>Nhật ký thay đổi</h2></div><div class="panel-body"><label>Tìm theo người, thao tác hoặc đối tượng<input data-audit-filter maxlength="120" value="${esc(auditFilter)}"></label><button data-extra-action="audit-filter">Tìm nhật ký</button></div>
       ${table(
         ['Thời điểm', 'Người thực hiện', 'Thao tác', 'Đối tượng'],
         rows.map(
@@ -463,6 +464,8 @@ export function setupExtras(context) {
       if (action === 'users-prev' || action === 'users-next') {
         userPage += action === 'users-prev' ? -1 : 1;
         await c.render();
+      } else if (action === 'audit-filter') {
+        auditFilter=document.querySelector('[data-audit-filter]').value.trim();auditPage=1;await c.render();
       } else if (action === 'audit-prev' || action === 'audit-next') {
         auditPage += action === 'audit-prev' ? -1 : 1;
         await c.render();

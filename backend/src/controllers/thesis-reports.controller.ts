@@ -21,7 +21,7 @@ async function assignment(db: DB, req: Request, campaign: string, id: string) {
   const {
     rows: [row],
   } = await db.query(
-    `SELECT a.id,a.group_id,g.leader_id,a.status FROM thesis_assignments a JOIN student_groups g ON g.id=a.group_id
+    `SELECT a.id,a.group_id,g.leader_id,a.status,a.defense_ban_reason FROM thesis_assignments a JOIN student_groups g ON g.id=a.group_id
      WHERE a.campaign_id=$1 AND a.id=$2 AND (
        ($4='LECTURER' AND a.supervisor_id=$3) OR ($4='STUDENT' AND EXISTS (
         SELECT FROM group_members gm WHERE gm.group_id=g.id AND gm.student_id=$3 AND gm.confirmation_status='CONFIRMED')))`,
@@ -83,7 +83,7 @@ export const reports = async (req: Request, res: Response) => {
   const { rows } = await pool.query(
     `SELECT s.id,s.version_number,s.submitted_at,s.is_late,s.late_minutes,s.description,
             m.title,m.phase,f.original_name,
-      coalesce((SELECT json_agg(json_build_object('content',p.content,'created_at',p.created_at,'approved',p.is_approved_milestone)
+      coalesce((SELECT json_agg(json_build_object('content',p.content,'author',(SELECT full_name FROM users WHERE id=p.author_id),'created_at',p.created_at,'approved',p.is_approved_milestone)
         ORDER BY p.created_at,p.id) FROM submission_feedbacks p WHERE p.submission_id=s.id),'[]') AS feedback,
       coalesce((SELECT json_agg(json_build_object('student_id',r.student_id,'total_score',r.total_score,'scores',r.scores,
         'comment',r.comment,'template_id',r.template_id,'rubric_name',rt.name,'criteria',rt.criteria) ORDER BY r.student_id)
@@ -110,6 +110,27 @@ export const reports = async (req: Request, res: Response) => {
     : { rows: [] };
   res.json({
     reports: rows,
+    defense: { status: group.status, reason: group.defense_ban_reason },
+    tasks: (
+      await pool.query(
+        `SELECT t.id,t.title,t.completed_at,m.title AS milestone FROM thesis_tasks t
+      JOIN campaign_milestones m ON m.id=t.milestone_id WHERE t.assignment_id=$1 ORDER BY m.sequence_order,t.created_at,t.id`,
+        [group.id],
+      )
+    ).rows,
+    appointments: (
+      await pool.query(
+        'SELECT starts_at,location,agenda FROM thesis_appointments WHERE assignment_id=$1 ORDER BY starts_at DESC',
+        [group.id],
+      )
+    ).rows,
+    meetings: (
+      await pool.query(
+        `SELECT id,meeting_date,work_done,next_plan,is_confirmed_by_lecturer
+      FROM meeting_logs WHERE assignment_id=$1 ORDER BY meeting_date DESC,id`,
+        [group.id],
+      )
+    ).rows,
     members,
     rubrics,
     editable:
@@ -149,6 +170,104 @@ export const submit = async (req: Request, res: Response) => {
   res.status(201).json(row);
 };
 
+export const updateProgress = async (req: Request, res: Response) => {
+  const id = uuid(req.params.assignmentId, 'Phân công');
+  const action = req.params.action;
+  const b = req.body ?? {};
+  await withCampaign(req, async (db, campaign) => {
+    const group = await assignment(db, req, campaign.id, id);
+    writable(campaign, group);
+    await requireUnpublished(db, campaign.id);
+    const teacher = req.user!.active_role === 'LECTURER';
+    const leader = group.leader_id === req.user!.sub;
+    if (action === 'tasks' && teacher) {
+      const result = await db.query(
+        `INSERT INTO thesis_tasks(assignment_id,milestone_id,title)
+        SELECT $1,id,$3 FROM campaign_milestones WHERE id=$2 AND campaign_id=$4 AND phase::text=ANY($5::text[])`,
+        [
+          id,
+          uuid(b.milestone_id, 'Mốc'),
+          text(b.title, 'Công việc', 500),
+          campaign.id,
+          reportPhases,
+        ],
+      );
+      if (!result.rowCount) fail('Mốc báo cáo không thuộc đợt', 400);
+    } else if (action === 'complete-task' && leader) {
+      const result = await db.query(
+        'UPDATE thesis_tasks SET completed_at=coalesce(completed_at,now()) WHERE assignment_id=$1 AND id=$2',
+        [id, uuid(b.item_id, 'Công việc')],
+      );
+      if (!result.rowCount) fail('Không tìm thấy công việc', 404);
+    } else if (action === 'appointments' && teacher) {
+      const starts = new Date(b.starts_at);
+      if (!Number.isFinite(starts.getTime()) || starts.getTime() <= Date.now())
+        fail('Chọn giờ hẹn trong tương lai');
+      await db.query(
+        'INSERT INTO thesis_appointments(assignment_id,starts_at,location,agenda) VALUES($1,$2,$3,$4)',
+        [
+          id,
+          starts,
+          text(b.location, 'Địa điểm hoặc liên kết', 255),
+          text(b.agenda, 'Nội dung hẹn', 1000),
+        ],
+      );
+    } else if (action === 'meetings' && (leader || teacher)) {
+      await db.query(
+        `INSERT INTO meeting_logs(assignment_id,meeting_date,work_done,next_plan,created_by,is_confirmed_by_lecturer,confirmed_at)
+        VALUES($1,now(),$2,$3,$4,$5,CASE WHEN $5 THEN now() END)`,
+        [
+          id,
+          text(b.work_done, 'Nội dung', 4000),
+          text(b.next_plan, 'Kế hoạch', 4000),
+          req.user!.sub,
+          teacher,
+        ],
+      );
+    } else if (action === 'confirm-meeting' && teacher) {
+      const result = await db.query(
+        'UPDATE meeting_logs SET is_confirmed_by_lecturer=true,confirmed_at=coalesce(confirmed_at,now()) WHERE assignment_id=$1 AND id=$2',
+        [id, uuid(b.item_id, 'Nhật ký')],
+      );
+      if (!result.rowCount) fail('Không tìm thấy nhật ký', 404);
+    } else if (action === 'defense' && teacher) {
+      if (!['ALLOWED_TO_DEFEND', 'BANNED_FROM_DEFENSE'].includes(b.status))
+        fail('Kết luận không hợp lệ');
+      if ((await db.query('SELECT FROM defense_schedules WHERE assignment_id=$1',[id])).rowCount)
+        fail('Đã có lịch bảo vệ. Cần xử lý đơn hoãn trước khi thay đổi tư cách.',409);
+      const reason = b.status === 'BANNED_FROM_DEFENSE' ? text(b.reason, 'Lý do', 2000) : null;
+      await db.query(
+        'UPDATE thesis_assignments SET status=$2,defense_ban_reason=$3,updated_at=now() WHERE id=$1',
+        [id, b.status, reason],
+      );
+    } else fail('Bạn không có quyền thực hiện thao tác này', 403);
+    await audit(db, req, 'THESIS_' + String(action).toUpperCase(), 'thesis_assignments', id, null, {
+      action,
+      item_id: b.item_id,
+      status: b.status,
+    });
+  });
+  res.json({ saved: true });
+};
+
+export async function remindReportDeadlines() {
+  await pool.query(
+    `INSERT INTO notifications(recipient_id,title,content,type,reference_type,reference_id)
+    SELECT g.leader_id,'Sắp đến hạn nộp báo cáo',c.name || ' · ' || m.title,'THESIS_REPORT_DUE','campaign_milestones',m.id
+    FROM thesis_assignments a JOIN student_groups g ON g.id=a.group_id JOIN campaigns c ON c.id=a.campaign_id
+    JOIN campaign_milestones m ON m.campaign_id=c.id
+    LEFT JOIN timeline_overrides o ON o.milestone_id=m.id AND o.target_user_id=g.leader_id
+    WHERE m.phase::text=ANY($1::text[]) AND c.status IN ('OPEN','IN_PROGRESS','DEFENSE')
+    AND a.status NOT IN ('COMPLETED','FAILED') AND NOT coalesce(m.is_locked_override,false)
+    AND now()>=m.start_at AND greatest(m.end_at,o.extended_until)>now()
+    AND greatest(m.end_at,o.extended_until)<=now()+interval '24 hours'
+    AND NOT EXISTS(SELECT FROM submissions s WHERE s.assignment_id=a.id AND s.milestone_id=m.id)
+    AND NOT EXISTS(SELECT FROM campaign_results cr WHERE cr.campaign_id=c.id AND cr.published_at IS NOT NULL)
+    ON CONFLICT DO NOTHING`,
+    [reportPhases],
+  );
+}
+
 export const download = async (req: Request, res: Response) => {
   const campaign = await campaignAccess(req, req.params.id);
   const { report } = await submission(pool, req, campaign.id);
@@ -166,7 +285,8 @@ export const feedback = async (req: Request, res: Response) => {
   const content = text(req.body?.content, 'Nhận xét', 4000);
   const approved = req.body?.approved;
   if (approved !== null && typeof approved !== 'boolean') fail('Chọn trạng thái phản hồi');
-  if (req.user!.active_role !== 'LECTURER') fail('Chỉ giảng viên hướng dẫn phản hồi', 403);
+  if (req.user!.active_role !== 'LECTURER' && approved !== null)
+    fail('Chỉ giảng viên được kết luận báo cáo', 403);
   const result = await withCampaign(req, async (db, campaign) => {
     const { report, group } = await submission(db, req, campaign.id);
     writable(campaign, group);

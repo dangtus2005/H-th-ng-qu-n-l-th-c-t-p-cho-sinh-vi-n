@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import multer from 'multer';
@@ -22,10 +22,14 @@ import * as wishes from './controllers/wishes.controller';
 import * as groups from './controllers/groups.controller';
 import * as topics from './controllers/topics.controller';
 import * as matching from './controllers/matching.controller';
+import * as defense from './controllers/defense.controller';
+import * as exceptions from './controllers/exceptions.controller';
+import { broadcast, defenseReminders, internshipReminders, deliverEmails } from './services/campaign-notices';
 import * as rubrics from './controllers/rubrics.controller';
 import * as thesisReports from './controllers/thesis-reports.controller';
 import * as internships from './controllers/internships.controller';
 import * as results from './controllers/results.controller';
+import * as dashboard from './controllers/dashboard.controller';
 import * as notifications from './controllers/notifications.controller';
 import { recoveryLimit } from './middlewares/recovery.middleware';
 
@@ -100,6 +104,8 @@ app.post('/api/v1/campaigns/:id/enroll', campaigns.enroll);
 app.get('/api/v1/notifications', notifications.list);
 app.patch('/api/v1/notifications/:notificationId', notifications.read);
 app.get('/api/v1/campaigns/:id/results', results.list);
+app.get('/api/v1/campaigns/:id/dashboard', dashboard.dashboard);
+app.get('/api/v1/campaigns/:id/dashboard/export', dashboard.exportWorkbook);
 app.put('/api/v1/campaigns/:id/results/weights', results.weights);
 app.post('/api/v1/campaigns/:id/results/publish', results.publish);
 app.post('/api/v1/campaigns/:id/results/appeals', results.appeal);
@@ -111,6 +117,14 @@ const reportPdf = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 12, fieldSize: 8000 },
 }).single('document');
+app.get('/api/v1/campaigns/:id/defense', defense.list);
+app.get('/api/v1/campaigns/:id/defense/:assignmentId/file', defense.download);
+app.post('/api/v1/campaigns/:id/defense/:assignmentId/deposit', reportPdf, defense.change);
+app.post('/api/v1/campaigns/:id/defense/:assignmentId/:action', defense.change);
+app.get('/api/v1/campaigns/:id/exceptions', exceptions.list);
+app.post('/api/v1/campaigns/:id/exceptions', exceptions.submit);
+app.post('/api/v1/campaigns/:id/exceptions/:requestId', exceptions.decide);
+app.post('/api/v1/campaigns/:id/broadcast', broadcast);
 app.get('/api/v1/campaigns/:id/rubrics', rubrics.list);
 app.post('/api/v1/campaigns/:id/rubrics', rubrics.create);
 app.put('/api/v1/campaigns/:id/rubrics/:slot', rubrics.bind);
@@ -121,6 +135,7 @@ app.post(
   reportPdf,
   thesisReports.submit,
 );
+app.post('/api/v1/campaigns/:id/thesis-reports/assignments/:assignmentId/progress/:action', thesisReports.updateProgress);
 app.get('/api/v1/campaigns/:id/thesis-reports/:submissionId/file', thesisReports.download);
 app.post('/api/v1/campaigns/:id/thesis-reports/:submissionId/feedback', thesisReports.feedback);
 app.put(
@@ -285,6 +300,19 @@ const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
 app.use(errorHandler);
 
 if (require.main === module) {
+  const remind = () => thesisReports.remindReportDeadlines().catch(err => console.error('Lỗi nhắc hạn báo cáo',err.message));
+  let delivering = false;
+  const send = async () => {
+    if (delivering) return;
+    delivering = true;
+    try { await defenseReminders(); await internshipReminders(); await deliverEmails(); }
+    catch { console.error('Không thể xử lý hàng đợi thông báo'); }
+    finally { delivering = false; }
+  };
+  void send();
+  setInterval(send, 60000).unref();
+  remind();
+  setInterval(remind, 15 * 60 * 1000).unref();
   const port = process.env.PORT || 8000;
   app.listen(port, () => console.log(`Ứng dụng đang chạy tại http://localhost:${port}`));
 }

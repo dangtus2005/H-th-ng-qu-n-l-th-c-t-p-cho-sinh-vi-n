@@ -435,7 +435,7 @@ export const detail = async (req: Request, res: Response) => {
         : null;
   const [{ rows: logs }, { rows: reports }, { rows: grades }] = await Promise.all([
     pool.query(
-      `SELECT id,week_number,start_date::text,end_date::text,tasks_performed,results_achieved,mentor_feedback,lecturer_feedback,
+      `SELECT id,week_number,start_date::text,end_date::text,tasks_performed,results_achieved,difficulties,mentor_feedback,lecturer_feedback,
       is_confirmed_by_mentor FROM internship_weekly_logs WHERE placement_id=$1 ORDER BY week_number`,
       [placement.id],
     ),
@@ -481,6 +481,7 @@ export const log = async (req: Request, res: Response) => {
   const start = isoDate(req.body?.start_date, 'Ngày bắt đầu');
   const end = isoDate(req.body?.end_date, 'Ngày kết thúc');
   const tasks = text(req.body?.tasks_performed, 'Công việc', 4000);
+  const difficulties = optionalText(req.body?.difficulties, 'Khó khăn', 4000);
   const results = optionalText(req.body?.results_achieved, 'Kết quả', 4000);
   const saved = await writePlacement(req, async (db, c, p) => {
     placementWritable(c, p);
@@ -496,10 +497,10 @@ export const log = async (req: Request, res: Response) => {
     const {
       rows: [row],
     } = await db.query(
-      `INSERT INTO internship_weekly_logs(placement_id,week_number,start_date,end_date,tasks_performed,results_achieved)
-       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(placement_id,week_number) DO UPDATE SET start_date=EXCLUDED.start_date,
-       end_date=EXCLUDED.end_date,tasks_performed=EXCLUDED.tasks_performed,results_achieved=EXCLUDED.results_achieved RETURNING *`,
-      [p.id, week, start, end, tasks, results],
+      `INSERT INTO internship_weekly_logs(placement_id,week_number,start_date,end_date,tasks_performed,results_achieved,difficulties)
+       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(placement_id,week_number) DO UPDATE SET start_date=EXCLUDED.start_date,
+       end_date=EXCLUDED.end_date,tasks_performed=EXCLUDED.tasks_performed,results_achieved=EXCLUDED.results_achieved,difficulties=EXCLUDED.difficulties RETURNING *`,
+      [p.id, week, start, end, tasks, results, difficulties],
     );
     await db.query(
       "UPDATE internship_placements SET status='IN_PROGRESS' WHERE id=$1 AND status='APPROVED'",

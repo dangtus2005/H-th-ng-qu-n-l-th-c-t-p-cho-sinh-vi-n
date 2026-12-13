@@ -1,6 +1,7 @@
 import { campaignLabel } from './ui.js';
 
 const labels = {
+  THESIS_REVIEWER:'Phản biện', THESIS_COUNCIL:'Hội đồng',
   OUTLINE_SUBMISSION: 'Đề cương',
   MIDTERM_REPORT_1: 'Báo cáo giữa kỳ 1',
   MIDTERM_REPORT_2: 'Báo cáo giữa kỳ 2',
@@ -65,7 +66,7 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
       `<div class="panel-body">
       <p>Nhóm đã có phân công: <strong>${esc(s.matched)}/${esc(s.groups)}</strong> · Chưa phân công: ${esc(s.unmatched)} · Chờ xác nhận ghép: ${esc(s.awaiting_confirmation)}</p>
       <p>Hồ sơ thực tập đã duyệt: <strong>${esc(s.placements)}</strong> · Chờ duyệt: ${esc(s.waiting_placements)}</p>
-      ${btn('progress', 'Tải tiến độ CSV')}</div>
+      ${btn('progress', 'Tải tiến độ CSV')} ${btn('progress-xlsx','Tải tiến độ Excel')}</div>
       ${
         s.reports.length
           ? table(
@@ -160,7 +161,7 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
         ? panel(
             'Công bố và chốt điểm',
             `<div class="panel-body"><p>${locked ? 'Đã chốt đợt và khóa điểm.' : published ? 'Đã công bố · đang xử lý phúc khảo.' : 'Chưa công bố.'}</p>
-          <div class="row-actions">${btn('export', 'Tải bảng điểm CSV')}
+          <div class="row-actions">${btn('export', 'Tải bảng điểm CSV')} ${btn('export-xlsx','Tải bảng điểm Excel')}
             ${!published && Object.keys(data.weights).length ? btn('publish', 'Công bố điểm') : ''}
             ${published && !locked ? btn('lock', 'Chốt đợt và khóa điểm') : ''}
           </div></div>` +
@@ -287,13 +288,14 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
             )
           : empty('Chưa có thao tác.');
       } else {
-        const response = await request(
-          url + '/export' + (action === 'progress' ? '?report=progress' : ''),
-        );
+        const params=new URLSearchParams();
+        if(action.startsWith('progress'))params.set('report','progress');
+        if(action.endsWith('xlsx'))params.set('format','xlsx');
+        const response = await request(url + '/export?'+params);
         const blob = URL.createObjectURL(await response.blob());
         const link = document.createElement('a');
         link.href = blob;
-        link.download = action === 'progress' ? 'tien-do.csv' : 'bang-diem.csv';
+        link.download = (action.startsWith('progress') ? 'tien-do' : 'bang-diem')+(action.endsWith('xlsx')?'.xlsx':'.csv');
         link.click();
         setTimeout(() => URL.revokeObjectURL(blob), 1000);
       }

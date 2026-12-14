@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { PoolClient } from 'pg';
 import { pool } from '../config/db';
+import { finishJoining, notifyTeam } from '../services/team-lifecycle';
 import { audit } from '../utils/audit';
 import { eligibilityReason } from '../utils/eligibility';
 import { thesisCampaign, thesisWrite } from '../utils/thesis-campaign';
@@ -33,7 +34,10 @@ export const list = async (req: Request, res: Response) => {
   const [gate, { rows }] = await Promise.all([
     gateState(req, campaign.id, 'DIRECTION_SELECTION'),
     pool.query(
-      `SELECT g.id,g.name,g.leader_id,g.research_direction,u.full_name AS leader_name,
+      `SELECT g.id,g.name,g.leader_id,g.research_direction,g.recruiting,
+             CASE WHEN g.leader_id=$2 THEN (SELECT json_agg(json_build_object('code',ru.code,'full_name',ru.full_name) ORDER BY ru.code)
+               FROM group_requests gr JOIN users ru ON ru.id=gr.student_id WHERE gr.group_id=g.id AND gr.status='PENDING') END AS requests,
+             u.full_name AS leader_name,
              m.confirmation_status, EXISTS(SELECT FROM topic_registrations WHERE group_id=g.id)
              OR EXISTS(SELECT FROM thesis_assignments WHERE group_id=g.id)
              OR EXISTS(SELECT FROM matching_offers WHERE group_id=g.id AND status='PENDING') AS locked,
@@ -73,6 +77,7 @@ export const create = async (req: Request, res: Response) => {
        VALUES ($1,$2,$3,$4) RETURNING *`,
       [campaign.id, name, user, direction],
     );
+    await finishJoining(db, campaign.id, [user]);
     await audit(db, req, 'CREATE_GROUP', 'student_groups', rows[0].id, null, rows[0]);
     return rows[0];
   });
@@ -150,6 +155,16 @@ export const invite = async (req: Request, res: Response) => {
        ON CONFLICT (group_id,student_id) DO UPDATE SET confirmation_status='PENDING'`,
       [id, member.id, campaign.id],
     );
+    await db.query(
+      "UPDATE group_requests SET status='INVITED' WHERE group_id=$1 AND student_id=$2 AND status='PENDING'",
+      [id, member.id],
+    );
+    await notifyTeam(
+      db,
+      [member.id],
+      campaign.id,
+      'Bạn có lời mời vào nhóm trong đợt ' + campaign.name + '.',
+    );
     await audit(db, req, 'INVITE_GROUP_MEMBER', 'student_groups', id, null, {
       student_id: member.id,
     });
@@ -196,7 +211,82 @@ export const respond = async (req: Request, res: Response) => {
       'UPDATE group_members SET confirmation_status=$3 WHERE group_id=$1 AND student_id=$2',
       [id, user, decision],
     );
+    if (decision === 'CONFIRMED') await finishJoining(db, campaign.id, [user]);
     await audit(db, req, 'RESPOND_GROUP_INVITE', 'student_groups', id, null, { decision });
   });
   res.json({ message: decision === 'CONFIRMED' ? 'Đã xác nhận vào nhóm' : 'Đã từ chối lời mời' });
+};
+
+export const recruit = async (req: Request, res: Response) => {
+  const user = student(req);
+  const id = uuid(req.params.groupId, 'Nhóm');
+  const recruiting = req.body?.recruiting;
+  if (typeof recruiting !== 'boolean') fail('Lựa chọn tuyển thành viên không hợp lệ');
+  await thesisWrite(req, async (db, campaign) => {
+    await requireDirection(req, db, campaign.id);
+    const result = await db.query(
+      'UPDATE student_groups SET recruiting=$4 WHERE id=$1 AND campaign_id=$2 AND leader_id=$3',
+      [id, campaign.id, user, recruiting],
+    );
+    if (!result.rowCount) fail('Không tìm thấy nhóm bạn phụ trách', 404);
+    await requireEditableGroup(db, id);
+    await audit(db, req, 'SET_RECRUITING', 'student_groups', id, null, { recruiting });
+  });
+  res.json({ recruiting });
+};
+
+export const requestJoin = async (req: Request, res: Response) => {
+  const user = student(req);
+  const id = uuid(req.params.groupId, 'Nhóm');
+  await thesisWrite(req, async (db, campaign) => {
+    await requireDirection(req, db, campaign.id);
+    const group = (
+      await db.query(
+        `SELECT leader_id,name FROM student_groups g WHERE id=$1 AND campaign_id=$2 AND recruiting
+      AND NOT EXISTS(SELECT FROM group_members WHERE campaign_id=$2 AND student_id=$3 AND (confirmation_status='CONFIRMED' OR (group_id=$1 AND confirmation_status='PENDING')))
+      AND (SELECT count(*) FROM group_members WHERE group_id=g.id AND confirmation_status<>'DECLINED')<$4`,
+        [id, campaign.id, user, campaign.max_students_per_topic ?? 2],
+      )
+    ).rows[0];
+    if (!group) fail('Nhóm không còn nhận đơn hoặc bạn đã có nhóm hay lời mời', 409);
+    await requireEditableGroup(db, id);
+    const result = await db.query(
+      'INSERT INTO group_requests(group_id,campaign_id,student_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+      [id, campaign.id, user],
+    );
+    if (!result.rowCount) fail('Bạn đã gửi yêu cầu cho nhóm này', 409);
+    await notifyTeam(
+      db,
+      [group.leader_id],
+      campaign.id,
+      'Có sinh viên xin vào nhóm ' + group.name + '.',
+    );
+    await audit(db, req, 'REQUEST_GROUP', 'student_groups', id);
+  });
+  res.json({ message: 'Đã gửi yêu cầu' });
+};
+
+export const declineRequest = async (req: Request, res: Response) => {
+  const user = student(req);
+  const id = uuid(req.params.groupId, 'Nhóm');
+  const code = text(req.body?.student_code, 'Mã sinh viên', 50);
+  await thesisWrite(req, async (db, campaign) => {
+    const result = await db.query(
+      `UPDATE group_requests r SET status='DECLINED' FROM users u,student_groups g
+      WHERE r.student_id=u.id AND u.code=$1 AND r.group_id=g.id AND g.id=$2 AND g.campaign_id=$3 AND g.leader_id=$4 AND r.status='PENDING'
+      RETURNING r.student_id`,
+      [code, id, campaign.id, user],
+    );
+    if (!result.rowCount) fail('Không tìm thấy yêu cầu', 404);
+    await notifyTeam(
+      db,
+      [result.rows[0].student_id],
+      campaign.id,
+      'Yêu cầu vào nhóm chưa được chấp nhận. Bạn có thể tìm nhóm khác.',
+    );
+    await audit(db, req, 'DECLINE_GROUP_REQUEST', 'student_groups', id, null, {
+      student_code: code,
+    });
+  });
+  res.json({ message: 'Đã từ chối yêu cầu' });
 };

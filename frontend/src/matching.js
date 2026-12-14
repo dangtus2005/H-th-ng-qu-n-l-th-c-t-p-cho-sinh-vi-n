@@ -1,10 +1,11 @@
-import { campaignLabel } from './ui.js';
+import { records } from './records.js';
+import { campaignLabel, campaignBar } from './ui.js';
 
 const algorithmNames = {
   GALE_SHAPLEY_GROUP: 'Gale–Shapley · nhóm đề xuất',
   GALE_SHAPLEY_TOPIC: 'Gale–Shapley · đề tài đề xuất',
   SERIAL: 'Serial Dictatorship · theo GPA',
-  OPTIMAL: 'Tối ưu tổng độ hài lòng',
+  OPTIMAL: 'Tối ưu số nhóm và nguyện vọng',
 };
 const criteriaNames = {
   LECTURER_RANK: 'Xếp hạng của giảng viên',
@@ -46,10 +47,9 @@ export async function renderMatching(area, { api, esc, notify, role }) {
     `<button type="button" data-match-action="${action}" data-id="${esc(id)}">${label}</button>`;
   const date = (t) => esc(new Date(t).toLocaleString('vi-VN'));
   area.innerHTML =
-    panel(
+    campaignBar(
       'Đợt ghép cặp',
-      `<div class="panel-body"><label>Đợt đang xem
-    <select data-match-campaign>${campaigns.map((c) => option(c.id, campaignLabel(c))).join('')}</select></label></div>`,
+      `<select aria-label="Đợt ghép cặp" data-match-campaign>${campaigns.map((c) => option(c.id, campaignLabel(c))).join('')}</select>`,
     ) + '<div data-match-content aria-live="polite"></div>';
   const campaign = area.querySelector('[data-match-campaign]');
   const output = area.querySelector('[data-match-content]');
@@ -89,12 +89,13 @@ export async function renderMatching(area, { api, esc, notify, role }) {
     const labels = Object.entries(criteriaNames);
     const eligibility =
       data.gate.allowed && waiting
-        ? 'Đang chờ trưởng nhóm xác nhận. Có thể chốt các kết quả quá hạn.'
+        ? 'Đang chờ trưởng nhóm xác nhận. Hệ thống kiểm tra lời mời quá hạn mỗi phút.'
         : data.gate.reason;
     const previews = editable
       ? form(
           'preview',
-          `<label>Thuật toán<select name="algorithm">
+          `<p class="span-2 muted">Khi xét thứ hạng, nhóm đã được xếp hạng được ưu tiên. Các nhóm chưa có hạng được xét theo tiêu chí tiếp theo, rồi thời điểm đăng ký nếu còn hòa.</p>
+          <label>Thuật toán<select name="algorithm">
       ${Object.entries(algorithmNames)
         .map(([v, label]) => option(v, label, active?.config?.algorithm))
         .join('')}</select></label>
@@ -122,7 +123,7 @@ export async function renderMatching(area, { api, esc, notify, role }) {
                 'Lần chạy',
                 'Thuật toán',
                 'Đã ghép / tổng nhóm',
-                'Nguyện vọng 1 / 2 / 3',
+                'Nguyện vọng 1 / 2 / 3 / 4 / 5',
                 'Cặp bất ổn',
                 'Trạng thái',
               ],
@@ -130,7 +131,7 @@ export async function renderMatching(area, { api, esc, notify, role }) {
                 (h) => `<tr><td>${button('history', date(h.created_at), h.id)}</td>
             <td>${esc(algorithmNames[h.config.algorithm])}</td>
             <td>${esc(h.stats.matched)}/${esc(h.stats.matched + h.stats.unmatched.length)}</td>
-            <td>${esc(h.stats.by_priority.slice(0, 3).join(' / '))}</td><td>${esc(h.stats.blocking_pairs ?? '—')}</td>
+            <td>${esc(h.stats.by_priority.join(' / '))}</td><td>${esc(h.stats.blocking_pairs ?? '—')}</td>
             <td>Vòng ${esc(h.round)} · ${h.published_at ? 'Đã công bố' : 'Bản nháp'}</td></tr>`,
               ),
             )
@@ -161,21 +162,28 @@ export async function renderMatching(area, { api, esc, notify, role }) {
     const groupName = (id) => groups.get(id)?.name ?? id;
     const topicName = (id) => topics.get(id)?.title ?? id;
     const pairs = run.result.pairs;
+    const reviews = Object.entries(stats.wish_details ?? {}).flatMap(([groupId, wishes]) =>
+      wishes.map(
+        (wish) => `<tr><td>${esc(groupName(groupId))}</td><td>${esc(wish.priority)}</td>
+        <td>${esc(topicName(wish.topic_id))}</td><td>${esc(wish.reason)}</td></tr>`,
+      ),
+    );
+    const { metrics, progress } = records(esc);
     const counts = stats.by_priority
       .map(
         (n, i) =>
-          `Ưu tiên ${i + 1}: ${n} (${groups.size ? Math.round((n / groups.size) * 100) : 0}%)`,
+          `<div><dt>Ưu tiên ${i + 1}</dt><dd>${progress(n, groups.size, 'Ưu tiên ' + (i + 1))} <strong>${groups.size ? Math.round((n / groups.size) * 100) : 0}%</strong></dd></div>`,
       )
-      .join(' · ');
+      .join('');
     return panel(
       `Vòng ${esc(run.round)} · ${run.published_at ? 'Đã công bố' : 'Kết quả nháp'}`,
       `
       <div class="panel-body">
         <p>${esc(algorithmNames[run.config.algorithm])} · ${date(run.created_at)}</p>
+        ${run.config.algorithm === 'OPTIMAL' && stats.wish_details ? '<p>Ưu tiên số nhóm được ghép, số nhóm đạt NV1, độ hài lòng hai phía, rồi giảm số sinh viên của giảng viên có tải cao nhất.</p>' : ''}
         <p>Thứ tự xét: ${esc(run.config.criteria.map((c) => criteriaNames[c]).join(' → '))}</p>
-        <p>${esc(counts)}</p>
-        <p>Đã ghép ${esc(stats.matched)}/${esc(groups.size)} nhóm · Ngoài nguyện vọng: ${esc(stats.outside_wishes)}
-          ${stats.blocking_pairs === null ? '' : ` · Cặp bất ổn: ${esc(stats.blocking_pairs)}`}</p>
+        ${metrics([['Đã ghép', stats.matched + '/' + groups.size, 'users', 'teal'], ['Ngoài nguyện vọng', stats.outside_wishes, 'clock', 'amber'], ...(stats.blocking_pairs === null ? [] : [['Cặp bất ổn', stats.blocking_pairs, 'link', 'violet']])])}
+        <dl class="grade-bands">${counts}</dl>
       </div>
       ${
         pairs.length
@@ -198,6 +206,12 @@ export async function renderMatching(area, { api, esc, notify, role }) {
               ),
             )
           : '<p class="empty">Chưa có cặp.</p>'
+      }
+      ${
+        reviews.length
+          ? `<details class="panel-body"><summary>Giải thích từng nguyện vọng</summary>
+          ${table(['Nhóm', 'Ưu tiên', 'Đề tài', 'Kết quả xét'], reviews)}</details>`
+          : ''
       }
       ${
         stats.unmatched.length

@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ghép nhóm và ghép đề tài • Ví dụ tương tác</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f2f6fb;
+        color: #152f53;
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 950px;
+        margin: auto;
+        padding: 32px 16px 64px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 12px;
+      }
+      h1 {
+        font-size: clamp(26px, 5vw, 38px);
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 23px;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      small,
+      .note {
+        color: #465e7c;
+        font-size: 14px;
+      }
+      section {
+        margin: 22px 0;
+        background: white;
+        padding: clamp(14px, 3vw, 30px);
+        border: 1px solid #d8e3f1;
+        border-radius: 20px;
+      }
+      .kicker {
+        font-size: 13px;
+        letter-spacing: 1px;
+        color: #1e51bd;
+        font-weight: 750;
+      }
+      .grid,
+      .flow,
+      .match,
+      .actions {
+        display: grid;
+        gap: 12px;
+        align-items: stretch;
+      }
+      .grid {
+        grid-template-columns: 1fr 1fr;
+      }
+      .flow,
+      .match {
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        text-align: center;
+      }
+      .flow {
+        background: #183765;
+        color: white;
+        padding: 18px;
+        border-radius: 12px;
+        font-weight: 650;
+      }
+      .card {
+        background: #f2f6fc;
+        padding: 16px;
+        border-radius: 12px;
+        margin-bottom: 12px;
+      }
+      .card p:last-child {
+        margin: 0;
+      }
+      .controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 12px 0;
+      }
+      label,
+      button {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        font: inherit;
+      }
+      input {
+        accent-color: #2057ce;
+        height: 20px;
+        width: 20px;
+      }
+      button {
+        justify-content: center;
+        border: 1px solid #cadaee;
+        background: white;
+        color: #163d7d;
+        border-radius: 10px;
+        padding: 9px 12px;
+        font-weight: 600;
+      }
+      button[aria-pressed='true'],
+      #next {
+        background: #2057ce;
+        color: white;
+        border-color: #2057ce;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.52;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #bf5800;
+        outline-offset: 3px;
+      }
+      .score {
+        font-size: 24px;
+        color: #036758;
+        font-weight: 750;
+      }
+      progress {
+        width: 100%;
+        accent-color: #007c69;
+      }
+      table {
+        width: 100%;
+        text-align: left;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 8px 4px;
+        border-bottom: 1px solid #dae4f1;
+      }
+      th {
+        font-size: 14px;
+        color: #4c607e;
+      }
+      .match {
+        margin: 10px 0;
+        grid-template-columns: 1fr 32px 1fr;
+      }
+      .match b,
+      .match span {
+        border-radius: 10px;
+        padding: 10px 5px;
+        background: #edf3ff;
+      }
+      .match span {
+        background: #dff5ee;
+        color: #055b4c;
+        font-weight: 700;
+      }
+      .match .empty {
+        background: #fff3dc;
+        color: #824202;
+        font-weight: 550;
+      }
+      .actions {
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        text-align: center;
+      }
+      #tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+      }
+      #explain {
+        min-height: 78px;
+      }
+      @media (max-width: 630px) {
+        .grid {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        #tabs {
+          grid-template-columns: 1fr 1fr;
+        }
+        body {
+          font-size: 15px;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .flow {
+          padding: 12px;
+        }
+        .match {
+          gap: 3px;
+        }
+        button {
+          font-size: 14px;
+          padding: 8px;
+        }
+        main {
+          padding: 22px 10px;
+        }
+        td,
+        th {
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="kicker">QUẢN LÝ ĐỒ ÁN &nbsp; / &nbsp; VÍ DỤ TƯƠNG TÁC</p>
+      <h1>Từ sinh viên đến đề tài</h1>
+      <p class="note">
+        Hai bài toán độc lập. Ví dụ này chạy ngay trong trình duyệt, không đọc hay thay đổi dữ liệu
+        của trường.
+      </p>
+      <div class="flow">
+        <div>01 · Tìm đồng đội<br />Sinh viên → Nhóm</div>
+        <div>→</div>
+        <div>02 · Xét nguyện vọng<br />Nhóm → Đề tài</div>
+      </div>
+      <section>
+        <h2>01 &nbsp; An và Bình có hợp nhau?</h2>
+        <p>
+          Cả hai đã đăng ký ghép tự động, cùng thích làm web, có thể làm trực tuyến và chưa từng bị
+          loại khỏi cặp này.
+        </p>
+        <div class="grid">
+          <div class="card">
+            <h3>An · Backend</h3>
+            Biết Node.js, cần React và SQL.<br />Rảnh buổi tối và cuối tuần.
+          </div>
+          <div class="card">
+            <h3>Bình · Frontend</h3>
+            <span id="skills"></span><br /><span id="slots"></span>
+          </div>
+        </div>
+        <strong>Thay đổi hồ sơ của Bình để thử tính điểm</strong>
+        <div class="controls">
+          <label><input type="checkbox" id="sql" />Biết thêm SQL</label>
+          <label><input type="checkbox" id="weekend" />Đổi buổi sáng thành cuối tuần</label>
+          <label><input type="checkbox" id="offline" />Chỉ làm trực tiếp</label>
+        </div>
+        <div class="card" aria-live="polite">
+          <div class="score" id="score"></div>
+          <progress id="meter" aria-label="Điểm phù hợp" max="100"></progress>
+          <p id="math"></p>
+          <p id="why"></p>
+        </div>
+        <p class="note">
+          Điểm mặc định đạt từ 60 thì cặp được đưa vào danh sách xét. Hệ thống ưu tiên ghép được
+          nhiều sinh viên nhất, sau đó xét điểm phù hợp và thứ tự chờ. Nếu khoa công bố đề xuất, cả
+          hai phải đồng ý mới thành nhóm.
+        </p>
+      </section>
+      <section>
+        <h2>02 &nbsp; Ba nhóm cùng chọn đề tài</h2>
+        <p>
+          Giả sử An và Bình đã thành nhóm A. Có thêm nhóm B và C. Mỗi nhóm có 2 người. Mỗi đề tài có
+          một giảng viên riêng, đủ chỗ cho một nhóm. Tất cả đều đủ điều kiện.
+        </p>
+        <div class="grid">
+          <div class="card">
+            <h3>Nhóm thích đề tài nào?</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Nhóm</th>
+                  <th>GPA</th>
+                  <th>Ưu tiên</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>A</td>
+                  <td>3,2</td>
+                  <td>X → Y</td>
+                </tr>
+                <tr>
+                  <td>B</td>
+                  <td>3,5</td>
+                  <td>Y → X → Z</td>
+                </tr>
+                <tr>
+                  <td>C</td>
+                  <td>3,8</td>
+                  <td>Chỉ X</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3>Giảng viên thích nhóm nào?</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Đề tài</th>
+                  <th>Ưu tiên</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>X · Web</td>
+                  <td>B → A → C</td>
+                </tr>
+                <tr>
+                  <td>Y · AI</td>
+                  <td>A → B</td>
+                </tr>
+                <tr>
+                  <td>Z · App</td>
+                  <td>Chỉ B</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="note">
+          Bên trái là lựa chọn của nhóm, bên phải là xếp hạng của giảng viên. Đọc từ trái sang phải,
+          ưu tiên cao nhất đứng đầu. Ở ví dụ này, xếp hạng của giảng viên đứng trước GPA khi xét các
+          nhóm cho cùng đề tài.
+        </p>
+        <h3>Chọn cách ghép rồi bấm “Bước tiếp”</h3>
+        <div id="tabs" class="controls" role="group" aria-label="Chọn thuật toán">
+          <button>Nhóm đề xuất</button><button>Đề tài đề xuất</button><button>GPA trước</button
+          ><button>Tối ưu</button>
+        </div>
+        <div aria-live="polite">
+          <div id="map"></div>
+          <div class="card">
+            <h3 id="title"></h3>
+            <p id="explain"></p>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="prev">Quay lại</button><span id="counter"></span
+          ><button id="next">Bước tiếp</button>
+        </div>
+      </section>
+      <section>
+        <h2>Vì sao kết quả khác nhau?</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Cách ghép</th>
+              <th>A</th>
+              <th>B</th>
+              <th>C</th>
+              <th>Có đề tài</th>
+            </tr>
+          </thead>
+          <tbody id="summary"></tbody>
+        </table>
+        <p style="margin-top: 16px">
+          Chỉ C không có lựa chọn dự phòng. Muốn cả 3 nhóm có đề tài, C phải nhận X. Khi đó A cần Y,
+          còn B có thể nhận Z. Đổi lại, chỉ C đạt nguyện vọng 1.
+        </p>
+        <p class="note">
+          Đây là ví dụ minh họa từng quyết định, không phải nhật ký thực thi của bộ tối ưu. Trong dự
+          án, sau khi khoa công bố, trưởng nhóm phải xác nhận để hoàn tất phân công.
+        </p>
+      </section>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      function calculate() {
+        const sql = el('sql').checked,
+          weekend = el('weekend').checked,
+          blocked = el('offline').checked;
+        el('skills').textContent = sql
+          ? 'Biết React và SQL, cần Node.js.'
+          : 'Biết React, cần Node.js.';
+        el('slots').textContent = weekend
+          ? 'Rảnh buổi tối và cuối tuần.'
+          : 'Rảnh buổi tối và buổi sáng.';
+        const skill = sql ? 30 : 22.5,
+          time = weekend ? 20 : 10,
+          sum = 35 + skill + 10 + time + 5;
+        const fmt = (n) => n.toLocaleString('vi-VN');
+        el('meter').hidden = blocked;
+        el('meter').value = Math.round(sum);
+        el('score').textContent = blocked
+          ? 'Loại trước khi tính điểm'
+          : Math.round(sum) + ' / 100 · Đạt ngưỡng';
+        el('math').hidden = blocked;
+        el('math').textContent =
+          'Hướng 35 + kỹ năng ' +
+          fmt(skill) +
+          ' + vai trò 10 + lịch ' +
+          time +
+          ' + hình thức 5 = ' +
+          fmt(sum) +
+          ' điểm.';
+        el('why').textContent = blocked
+          ? 'An chỉ làm trực tuyến, Bình chỉ làm trực tiếp. Hai bạn không có hình thức làm việc chung.'
+          : 'Bình đáp ứng ' +
+            (sql ? '2/2' : '1/2') +
+            ' kỹ năng An cần. An đáp ứng 1/1 kỹ năng Bình cần. Lấy trung bình hai tỉ lệ rồi nhân 30. Cả hai trùng ' +
+            (weekend ? 2 : 1) +
+            ' trong 2 khung giờ.';
+      }
+      document.querySelectorAll('input').forEach((c) => (c.onchange = calculate));
+      calculate();
+      const runs = [
+        [
+          [
+            '---',
+            'Bắt đầu từ nguyện vọng 1',
+            'Nhóm lần lượt gửi đề xuất. Một nhóm được giữ chỗ tạm thời có thể bị thay thế khi xuất hiện nhóm được ưu tiên hơn.',
+          ],
+          ['X--', 'A chọn X', 'X đang trống nên tạm giữ A.'],
+          [
+            'XY-',
+            'B chọn Y',
+            'Y đang trống nên tạm giữ B. B đã đạt nguyện vọng 1, vì thế chưa đề xuất tới X.',
+          ],
+          [
+            'XY-',
+            'C cũng chọn X',
+            'X xếp A trên C nên giữ A. C hết nguyện vọng. Z còn trống nhưng C không hề đăng ký Z.',
+          ],
+        ],
+        [
+          [
+            '---',
+            'Đổi bên chủ động',
+            'Đề tài mời nhóm đứng đầu danh sách của mình. Khi có nhiều lời mời hợp lệ, nhóm giữ đề tài mà mình thích hơn.',
+          ],
+          ['-X-', 'X mời B', 'B nhận tạm X, tức nguyện vọng 2.'],
+          [
+            'YX-',
+            'Y mời A',
+            'A nhận tạm Y, cũng là nguyện vọng 2. Dù B thích Y hơn X, Y đang ưu tiên A.',
+          ],
+          [
+            'YX-',
+            'Z mời B',
+            'B thích X hơn Z nên giữ X. Z hết ứng viên, C không nhận được lời mời.',
+          ],
+        ],
+        [
+          [
+            '---',
+            'Xếp hàng theo GPA trung bình',
+            'Thứ tự là C (3,8), B (3,5), A (3,2). Mỗi nhóm lấy nguyện vọng cao nhất còn chỗ.',
+          ],
+          ['--X', 'C được chọn trước', 'C lấy X. Kết quả này không bị nhóm sau thay thế.'],
+          ['-YX', 'Đến lượt B', 'Y là nguyện vọng 1 của B và vẫn còn chỗ.'],
+          ['-YX', 'Đến lượt A', 'Cả X lẫn Y đã có nhóm. Dù Z còn chỗ, A không đăng ký Z.'],
+        ],
+        [
+          [
+            '---',
+            'So sánh các phương án',
+            'Ưu tiên số nhóm có đề tài. Nếu bằng nhau mới xét số nhóm đạt nguyện vọng 1, mức hài lòng hai phía rồi tải hướng dẫn cao nhất.',
+          ],
+          [
+            'XY-',
+            'Phương án 1 · Hai nhóm có đề tài',
+            'A và B cùng đạt nguyện vọng 1. C chỉ muốn X nên chưa có đề tài. Có thể sắp xếp để thêm một nhóm được ghép không?',
+          ],
+          [
+            'YZX',
+            'Phương án 2 · Ba nhóm có đề tài',
+            'Dành X cho C, chuyển A sang Y và B sang Z. Cả ba đều nhận đề tài từng đăng ký. Ưu tiên ghép đủ nhóm thắng dù số nhóm đạt nguyện vọng 1 giảm từ hai xuống một.',
+          ],
+        ],
+      ];
+      const tabs = [...el('tabs').children],
+        topics = { X: 'X · Web', Y: 'Y · AI', Z: 'Z · App' };
+      let mode = 0,
+        step = 0;
+      function draw() {
+        const [codes, title, explain] = runs[mode][step];
+        const last = step === runs[mode].length - 1;
+        tabs.forEach((t, i) => t.setAttribute('aria-pressed', String(i === mode)));
+        el('map').innerHTML = [...codes]
+          .map(
+            (v, i) =>
+              '<div class="match"><b>Nhóm ' +
+              'ABC'[i] +
+              '</b>→' +
+              (v === '-'
+                ? '<span class="empty">Chưa ghép</span>'
+                : '<span>' + topics[v] + '</span>') +
+              '</div>',
+          )
+          .join('');
+        el('title').textContent = title;
+        el('explain').textContent = explain;
+        el('prev').disabled = step === 0;
+        el('next').textContent = last ? 'Xem lại' : 'Bước tiếp';
+        el('counter').textContent = step + 1 + ' / ' + runs[mode].length;
+      }
+      tabs.forEach(
+        (t, i) =>
+          (t.onclick = () => {
+            mode = i;
+            step = 0;
+            draw();
+          }),
+      );
+      el('prev').onclick = () => {
+        step--;
+        draw();
+      };
+      el('next').onclick = () => {
+        step = (step + 1) % runs[mode].length;
+        draw();
+      };
+      el('summary').innerHTML = runs
+        .map((run, i) => {
+          const end = run.at(-1)[0];
+          return (
+            '<tr><td>' +
+            tabs[i].textContent +
+            '</td>' +
+            [...end].map((v) => '<td>' + (v === '-' ? '—' : v) + '</td>').join('') +
+            '<td>' +
+            end.replaceAll('-', '').length +
+            '/3</td></tr>'
+          );
+        })
+        .join('');
+      draw();
+    </script>
+  </body>
+</html>

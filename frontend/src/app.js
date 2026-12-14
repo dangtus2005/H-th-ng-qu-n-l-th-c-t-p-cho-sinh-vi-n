@@ -1,4 +1,4 @@
-import { icon, pageIcons, enhanceUI } from './ui.js';
+import { icon, pageIcons, enhanceUI, watchWorkspace } from './ui.js';
 import { sprint2Pages, renderSprint2, setupSprint2 } from './sprint2.js';
 import { renderWishes } from './wishes.js';
 import { renderMatching } from './matching.js';
@@ -25,6 +25,7 @@ const titles = {
   dashboard: ['Dashboard', 'Thống kê tiến độ và xuất báo cáo theo phạm vi của bạn.'],
   ...sprint2Pages,
   wishes: ['Nguyện vọng đề tài', 'Đăng ký đề tài và theo dõi kết quả ghép cặp.'],
+  'team-matching': ['Ghép nhóm sinh viên', 'Tìm nhóm cho sinh viên đăng ký trong mốc chọn hướng đề tài.'],
   matching: ['Điều phối ghép cặp', 'Chạy thử, điều chỉnh và công bố kết quả.'],
   'thesis-reports': ['Báo cáo đồ án', 'Nộp báo cáo, xem phản hồi và chấm theo rubric.'],
   internships: ['Thực tập', 'Hồ sơ, nhật ký, báo cáo và đánh giá thực tập.'],
@@ -37,7 +38,7 @@ const titles = {
   'thesis-topics': ['Đề tài đồ án', 'Giảng viên đề xuất; sinh viên tra cứu đề tài đã duyệt.'],
   'topic-workflow': [
     'Đề xuất & duyệt',
-    'Luồng Sprint 3: giảng viên gửi, cán bộ duyệt, sinh viên xem đề tài đã duyệt.',
+    'Gửi đề xuất, xét duyệt và xem các đề tài đã được thông qua.',
   ],
   'topic-archive': ['Kho đề tài', 'Tìm đề tài theo năm, hướng và giảng viên.'],
   'training-systems': ['Hệ đào tạo', 'Quản lý các hệ đào tạo của trường.'],
@@ -79,6 +80,7 @@ function navigation(currentPage) {
         'thesis-topics',
         'topic-workflow',
         'wishes',
+        'team-matching',
         'matching',
         'topic-archive',
         'thesis-reports',
@@ -95,7 +97,7 @@ function navigation(currentPage) {
           (role === 'FACULTY_MANAGER' && !session.active_role.department_id && !session.active_role.major_id);
         if (['wishes', 'thesis-reports'].includes(key))
           return ['STUDENT', 'LECTURER'].includes(role);
-        if (['matching', 'rubrics', 'internships', 'results'].includes(key))
+        if (['team-matching', 'matching', 'rubrics', 'internships', 'results'].includes(key))
           return (
             (key === 'results' && role === 'STUDENT') ||
             (key === 'internships' &&
@@ -306,8 +308,8 @@ async function render() {
   const [title, description] = titles[currentPage];
   app.innerHTML = /* HTML */ `<div class="layout">
     <aside class="sidebar">
-      ${brand}
-      <div class="sidebar-navigation">
+      <div class="brand-row">${brand}<button class="menu-toggle" aria-controls="workspace-nav" aria-expanded="false" type="button">${icon('menu')} Danh mục</button></div>
+      <div class="sidebar-navigation" id="workspace-nav">
         <nav aria-label="Danh mục chính">${navigation(currentPage)}</nav>
       </div>
       <div class="sidebar-foot">
@@ -317,19 +319,14 @@ async function render() {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <div>
-          <p class="eyebrow muted">CỔNG QUẢN LÝ HỌC THUẬT</p>
-          <p class="small muted">Danh mục & tài khoản</p>
-        </div>
+        <div class="workspace-path">${icon('school')}<span>Không gian học thuật</span><span aria-hidden="true">/</span><strong>${title}</strong></div>
         <div class="user-actions">
-          <label
-            >Vai trò đang sử dụng<select
-              id="role-select"
-              ${session.available_roles.length < 2 ? 'disabled' : ''}
-            >
-              ${session.available_roles.map((r) => /* HTML */ `<option value="${esc(r.user_role_id)}" ${r.user_role_id === role.user_role_id ? 'selected' : ''}>${esc([r.role_name, r.faculty_name, r.department_name, r.major_name, r.campaign_name].filter(Boolean).join(' · '))}</option>`).join('')}
-            </select></label
-          ><span class="user-avatar" aria-hidden="true"
+          ${session.available_roles.length > 1 ? `<label>Vai trò đang sử dụng
+            <select id="role-select">
+              ${session.available_roles.map((r) => `<option value="${esc(r.user_role_id)}" ${r.user_role_id === role.user_role_id ? 'selected' : ''}>${esc([r.role_name, r.faculty_name, r.department_name, r.major_name, r.campaign_name].filter(Boolean).join(' · '))}</option>`).join('')}
+            </select>
+          </label>` : ''}
+          <span class="user-avatar" aria-hidden="true"
             >${esc(
               session.user.full_name
                 .trim()
@@ -340,13 +337,15 @@ async function render() {
             )}</span
           >
           <div class="user-info">
-            ${esc(session.user.full_name)}<span>${esc(session.user.email)}</span>
+            ${esc(session.user.full_name)}
+            <span class="user-email">${esc(session.user.email)}</span>
+            <span class="user-role">${esc(role.role_name)}</span>
           </div>
           <button type="button" data-action="logout">Đăng xuất</button>
         </div>
       </header>
       <main id="main" class="content" tabindex="-1">
-        <div class="breadcrumb">Không gian làm việc <span>/</span> ${title}</div>
+
         <div class="page-heading">
           <div>
             <h1>${title}</h1>
@@ -354,19 +353,9 @@ async function render() {
           </div>
           <span class="tag">${esc(role.role_name)}</span>
         </div>
-        <section class="context" aria-label="Vai trò và phạm vi">
-          <span class="context-icon">${icon('shield')}</span>
-          <div>
-            <strong>${esc(role.role_name)}</strong>
-            <p>
-              ${esc(role.faculty_name || (role.department_name ? 'Phạm vi bộ môn' : managers() ? 'Toàn hệ thống' : 'Chưa gán phạm vi khoa'))}${role.department_name ? ' · ' + esc(role.department_name) : ''}
-            </p>
-            <p class="small">
-              ${esc([role.major_name, role.campaign_name].filter(Boolean).join(' / '))}
-            </p>
-            <span class="scope-note">Dữ liệu và thao tác theo phạm vi được cấp</span>
-          </div>
-        </section>
+        <div class="scope-line" aria-label="Phạm vi dữ liệu">
+          ${icon('building')}<span>${esc([role.faculty_name || (role.department_name ? 'Phạm vi bộ môn' : managers() ? 'Toàn hệ thống' : 'Chưa gán phạm vi khoa'),role.department_name,role.major_name,role.campaign_name].filter(Boolean).join(' · '))}</span>
+        </div>
         <div id="page-content" aria-busy="true">
           <div class="panel loading">Đang tải dữ liệu…</div>
         </div>
@@ -374,8 +363,26 @@ async function render() {
     </div>
   </div>`;
   enhanceUI(app);
+  const toggle = app.querySelector('.menu-toggle');
+  const nav = app.querySelector('#workspace-nav');
+  const setMenu = (open) => {
+    toggle.setAttribute('aria-expanded', String(open));
+    nav.classList.toggle('is-open', open);
+  };
+  toggle.addEventListener('click', () => setMenu(!nav.classList.contains('is-open')));
+  nav.addEventListener('click', (event) => { if (event.target.closest('a')) setMenu(false); });
+  app.querySelector('.sidebar').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && nav.classList.contains('is-open')) {
+      setMenu(false);
+      toggle.focus();
+    }
+  });
+  const activeLink = nav.querySelector('[aria-current=page]');
+  if (activeLink && activeLink.offsetTop > window.innerHeight - 90)
+    nav.scrollTop = activeLink.offsetTop - window.innerHeight / 2;
   const area = app.querySelector('#page-content');
   area.dataset.page = currentPage;
+  watchWorkspace(area);
   try {
     if (['defense','exceptions'].includes(currentPage)) {
       await renderDefense(currentPage, area, { api, request, esc, notify, role: session.active_role.role_code });
@@ -412,7 +419,7 @@ async function render() {
       });
       return;
     }
-    if (['thesis-groups', 'thesis-topics', 'topic-archive'].includes(currentPage)) {
+    if (['team-matching', 'thesis-groups', 'thesis-topics', 'topic-archive'].includes(currentPage)) {
       await renderThesisPrep(currentPage, area, {
         api,
         request,

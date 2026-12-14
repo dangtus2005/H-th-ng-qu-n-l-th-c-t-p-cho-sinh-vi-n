@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import routes from './routes';
+import { expireTeams } from './services/team-lifecycle';
+import { expireOffers } from './services/matching/expiry';
 import { errorHandler } from './utils/error-handler';
 import { defenseReminders, internshipReminders, deliverEmails } from './services/campaign-notices';
 import * as thesisReports from './controllers/thesis-reports.controller';
@@ -24,10 +26,17 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(routes);
-app.use(express.static(path.resolve(__dirname, '../../frontend')));app.use(errorHandler);
+app.use(express.static(path.resolve(__dirname, '../../frontend')));
+app.use(errorHandler);
 
 if (require.main === module) {
   const remind = () => thesisReports.remindReportDeadlines().catch(err => console.error('Lỗi nhắc hạn báo cáo',err.message));
+  const expire = () => Promise.all([expireOffers(), expireTeams()]).catch(error =>
+    console.error('Lỗi chốt kết quả ghép quá hạn', error.message),
+  );
+  void expire();
+  setInterval(expire, 60_000).unref();
+
   let delivering = false;
   const send = async () => {
     if (delivering) return;

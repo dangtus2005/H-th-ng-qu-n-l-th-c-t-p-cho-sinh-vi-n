@@ -1,7 +1,9 @@
-import { campaignLabel } from './ui.js';
+import { records, shortDate } from './records.js';
+import { campaignLabel, campaignBar } from './ui.js';
 
 const targetLabels = {
-  THESIS_REVIEWER:'Phản biện', THESIS_COUNCIL:'Hội đồng',
+  THESIS_REVIEWER: 'Phản biện',
+  THESIS_COUNCIL: 'Hội đồng',
   THESIS_SUPERVISOR: 'Giảng viên hướng dẫn đồ án',
   INTERNSHIP_LECTURER: 'Giảng viên thực tập',
   INTERNSHIP_MENTOR: 'Mentor doanh nghiệp',
@@ -23,6 +25,7 @@ const placementLabels = {
 };
 
 export async function renderAcademic(page, area, { api, request, esc, notify, role }) {
+  const { badge, facts, person } = records(esc);
   const student = role === 'STUDENT';
   const teacher = role === 'LECTURER';
   const mentor = role === 'ENTERPRISE_MENTOR';
@@ -41,7 +44,7 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
     id = '',
     extra = '',
   ) => `<form class="panel-body" data-academic-form="${kind}" data-id="${esc(id)}" ${extra}>
-    <div class="form-grid">${fields}</div><div class="form-actions"><button type="submit" class="primary">${label}</button></div></form>`;
+    <div class="form-grid${extra.includes('data-student') ? ' score-grid' : ''}">${fields}</div><div class="form-actions"><button type="submit" class="primary">${label}</button></div></form>`;
   const select = (
     name,
     label,
@@ -53,7 +56,7 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
   const action = (kind, label, id = '', name = '') =>
     `<button type="button" data-academic-action="${kind}" data-id="${esc(id)}" data-name="${esc(name)}">${label}</button>`;
   const empty = (message) => `<p class="empty">${message}</p>`;
-  const date = (value) => esc(new Date(value).toLocaleString('vi-VN'));
+  const date = (value) => esc(shortDate(value));
   const fileInput = (required) =>
     `<label>Tệp PDF (tối đa 5 MB)<input name="document" type="file" accept=".pdf,application/pdf" ${required ? 'required' : ''}></label>`;
   const reportForm = (kind, milestones) =>
@@ -78,14 +81,15 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
     input('contact_phone', 'Điện thoại', c.contact_phone, 'tel', 'maxlength="20"');
   const milestoneList = (milestones) =>
     milestones.length
-      ? `<details class="panel-body"><summary>Mốc nộp và hạn</summary><ul>
-    ${milestones
-      .map(
-        (m) => `<li>${esc(m.title)} · ${date(m.start_at)} đến ${date(m.end_at)}
-      ${m.hard_deadline_at && !m.is_locked_override ? ' · Nhận bài trễ đến ' + date(m.hard_deadline_at) : ''}
-      ${m.is_locked_override ? ' · Đã khóa' : ''}</li>`,
-      )
-      .join('')}</ul></details>`
+      ? `<details class="panel-body"><summary>Mốc nộp và hạn</summary>
+        ${milestones
+          .map(
+            (
+              m,
+            ) => `<div class="record"><div class="item-line"><strong>${esc(m.title)}</strong>${m.is_locked_override ? badge('Đã khóa', 'wait') : ''}</div>
+        ${facts([['Mở nộp', shortDate(m.start_at)], ['Hạn nộp', shortDate(m.end_at)], ...(m.hard_deadline_at && !m.is_locked_override ? [['Nhận bài trễ đến', shortDate(m.hard_deadline_at)]] : [])])}</div>`,
+          )
+          .join('')}</details>`
       : '';
   const campaignRows = await api(
     mentor && page === 'internships' ? '/mentor-campaigns' : '/master-data/campaigns',
@@ -103,10 +107,10 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
     return;
   }
   area.innerHTML =
-    panel(
+    campaignBar(
       'Đợt đang xem',
-      `<div class="panel-body"><label>Đợt<select data-academic-campaign>
-    ${campaigns.map((c) => opt(c.id, campaignLabel(c))).join('')}</select></label></div>`,
+      `<select aria-label="Đợt đang xem" data-academic-campaign>
+    ${campaigns.map((c) => opt(c.id, campaignLabel(c))).join('')}</select>`,
     ) + '<div data-academic-content aria-live="polite"></div>';
   const campaign = area.querySelector('[data-academic-campaign]');
   const output = area.querySelector('[data-academic-content]');
@@ -169,7 +173,14 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
           data.templates
             .map(
               (t) => `<details><summary>${esc(t.name)} · ${esc(targetLabels[t.target])}</summary>
-        <ul>${t.criteria.map((c) => `<li>${esc(c.title)} · tối đa ${esc(c.max)} · ${esc(c.weight)}%${c.levels ? ' · ' + esc(c.levels) : ''}${c.guide ? ' · ' + esc(c.guide) : ''}</li>`).join('')}</ul></details>`,
+        ${t.criteria
+          .map(
+            (
+              c,
+            ) => `<div class="record"><div class="item-line"><strong>${esc(c.title)}</strong>${badge(c.weight + '% · tối đa ' + c.max + ' điểm', 'info')}</div>
+          ${c.levels ? `<p>${esc(c.levels)}</p>` : ''}${c.guide ? `<p class="label-note">${esc(c.guide)}</p>` : ''}</div>`,
+          )
+          .join('')}</details>`,
             )
             .join('') || empty('Chưa có rubric.')
         }</div>`,
@@ -180,62 +191,53 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
     });
   }
 
+  function evaluation(g, label) {
+    return `<section class="grade-evaluation"><div class="item-line"><strong>${esc(label)}</strong>${badge(g.total_score + '/10', 'info')}</div>
+      ${facts(g.criteria.map((criterion, i) => [criterion.title + ' · ' + criterion.weight + '%', g.scores[i] + ' / ' + criterion.max]))}
+      ${g.comment ? `<p class="hint-box">${esc(g.comment)}</p>` : ''}</section>`;
+  }
+
   function gradeForm(kind, template, prior, id, studentId = '') {
     const criteria = template.criteria;
-    return form(
-      kind,
-      `<p class="span-2">${esc(template.name || template.rubric_name)} · Điểm quy về thang 10</p>
+    const guide = criteria.filter((c) => c.levels || c.guide);
+    const fields = `<p class="span-2"><strong>${esc(template.name || template.rubric_name)}</strong> · Thang điểm 10</p>
       <input type="hidden" name="template_id" value="${esc(template.template_id || template.id)}">
       ${criteria
         .map(
           (
             c,
             i,
-          ) => `<div>${input('score', c.title, prior?.scores?.[i] ?? '', 'number', `min="0" max="${esc(c.max)}" step="0.01" required`)}
-        <p class="small muted">Tối đa ${esc(c.max)} · ${esc(c.weight)}%${c.levels ? ' · ' + esc(c.levels) : ''}${c.guide ? ' · ' + esc(c.guide) : ''}</p></div>`,
+          ) => `<div class="score-field"><label><strong>${esc(c.title)}</strong><input name="score" type="number" value="${esc(prior?.scores?.[i] ?? '')}" min="0" max="${esc(c.max)}" step="0.01" required>
+      <small>Tối đa ${esc(c.max)} điểm · Trọng số ${esc(c.weight)}%</small></label></div>`,
         )
-        .join('')}${note('comment', 'Nhận xét', 2000, prior?.comment)}`,
-      'Lưu đánh giá',
-      id,
-      `data-student="${esc(studentId)}"`,
-    );
+        .join('')}
+      ${guide.length ? `<details class="grade-guide"><summary>Hướng dẫn chấm</summary>${guide.map((c) => `<p><strong>${esc(c.title)}</strong> · ${esc([c.levels, c.guide].filter(Boolean).join(' '))}</p>`).join('')}</details>` : ''}
+      ${note('comment', 'Nhận xét', 2000, prior?.comment)}`;
+    return form(kind, fields, 'Lưu đánh giá', id, `data-student="${esc(studentId)}"`);
   }
 
   function progressPanels(detail, selected) {
+    const progressPanel = (title, body) =>
+      `<section class="panel progress-panel"><div class="panel-header"><h2>${title}</h2></div>${body}</section>`;
+    const editor = (label, ...args) =>
+      `<details><summary>${label}</summary>${form(...args)}</details>`;
     const canTeach = teacher && detail.editable;
     const canLead = student && selected.is_leader && detail.editable;
     const itemForm = (kind, id, label) =>
       form(kind, '<input type="hidden" name="item_id" value="' + esc(id) + '">', label);
     const tasks = detail.tasks
       .map(
-        (t) =>
-          '<li>' +
-          esc(t.milestone) +
-          ' · ' +
-          esc(t.title) +
-          ' · ' +
-          (t.completed_at ? 'Đã hoàn thành' : 'Đang thực hiện') +
-          (!t.completed_at && canLead
-            ? itemForm('complete-task', t.id, 'Đánh dấu hoàn thành')
-            : '') +
-          '</li>',
+        (t) => `<li class="record">
+      <div class="item-line"><strong>${esc(t.milestone)}</strong>${t.completed_at ? badge('Đã hoàn thành', 'good') : badge('Đang thực hiện', 'info')}</div>
+      <p>${esc(t.title)}</p>${!t.completed_at && canLead ? itemForm('complete-task', t.id, 'Đánh dấu hoàn thành') : ''}</li>`,
       )
       .join('');
     const meetings = detail.meetings
       .map(
-        (m) =>
-          '<li>' +
-          date(m.meeting_date) +
-          ' · ' +
-          esc(m.work_done) +
-          '<p>Kế hoạch tiếp theo: ' +
-          esc(m.next_plan) +
-          '</p>' +
-          (m.is_confirmed_by_lecturer ? 'Giảng viên đã xác nhận' : 'Chờ xác nhận') +
-          (!m.is_confirmed_by_lecturer && canTeach
-            ? itemForm('confirm-meeting', m.id, 'Xác nhận nhật ký')
-            : '') +
-          '</li>',
+        (m) => `<li class="record">
+      <div class="item-line"><strong>${esc(shortDate(m.meeting_date, false))}</strong>${m.is_confirmed_by_lecturer ? badge('Đã xác nhận', 'good') : badge('Chờ xác nhận', 'wait')}</div>
+      <p>${esc(m.work_done)}</p><div class="hint-box"><strong>Kế hoạch tiếp theo</strong><p>${esc(m.next_plan)}</p></div>
+      ${!m.is_confirmed_by_lecturer && canTeach ? itemForm('confirm-meeting', m.id, 'Xác nhận nhật ký') : ''}</li>`,
       )
       .join('');
     const decisions = [
@@ -246,11 +248,12 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
       decisions.find((d) => d.id === detail.defense.status)?.label ??
       ({ COMPLETED: 'Đã hoàn thành', FAILED: 'Không đạt' }[detail.defense.status] || 'Chờ xét');
     return (
-      panel(
+      progressPanel(
         'Công việc theo mốc',
-        (tasks ? '<ul>' + tasks + '</ul>' : empty('Chưa giao công việc.')) +
+        (tasks ? '<ul class="record-list">' + tasks + '</ul>' : empty('Chưa giao công việc.')) +
           (canTeach && data.milestones.length
-            ? form(
+            ? editor(
+                'Giao việc mới',
                 'tasks',
                 select(
                   'milestone_id',
@@ -261,26 +264,22 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               )
             : ''),
       ) +
-      panel(
+      progressPanel(
         'Lịch hẹn hướng dẫn',
         (detail.appointments.length
-          ? '<ul>' +
+          ? '<ul class="record-list">' +
             detail.appointments
-              .map(
-                (a) =>
-                  '<li>' +
-                  date(a.starts_at) +
-                  ' · ' +
-                  esc(a.location) +
-                  ' · ' +
-                  esc(a.agenda) +
-                  '</li>',
-              )
+              .map((a) => {
+                const dt = new Date(a.starts_at);
+                return `<li class="record"><div class="agenda"><div class="date-tile"><b>${dt.getDate()}</b><small>Tháng ${dt.getMonth() + 1}</small></div><div><strong>${dt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · ${esc(a.location)}</strong>
+                <span class="label-note">${esc(shortDate(a.starts_at, false))}</span><p>${esc(a.agenda)}</p></div></div></li>`;
+              })
               .join('') +
             '</ul>'
           : empty('Chưa có lịch hẹn.')) +
           (canTeach
-            ? form(
+            ? editor(
+                'Đặt lịch hẹn',
                 'appointments',
                 input('starts_at', 'Giờ hẹn', '', 'datetime-local', 'required') +
                   input(
@@ -295,11 +294,12 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               )
             : ''),
       ) +
-      panel(
+      progressPanel(
         'Nhật ký hướng dẫn',
-        (meetings ? '<ul>' + meetings + '</ul>' : empty('Chưa có nhật ký.')) +
+        (meetings ? '<ul class="record-list">' + meetings + '</ul>' : empty('Chưa có nhật ký.')) +
           (canLead || canTeach
-            ? form(
+            ? editor(
+                'Ghi nhật ký',
                 'meetings',
                 note('work_done', 'Nội dung đã thực hiện', 4000, '', true) +
                   note('next_plan', 'Kế hoạch tiếp theo', 4000, '', true),
@@ -307,14 +307,22 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               )
             : ''),
       ) +
-      panel(
+      progressPanel(
         'Xét tư cách bảo vệ',
         '<p class="panel-body">' +
-          esc(status) +
+          badge(
+            status,
+            detail.defense.status === 'ALLOWED_TO_DEFEND'
+              ? 'good'
+              : detail.defense.status === 'BANNED_FROM_DEFENSE'
+                ? 'error'
+                : 'wait',
+          ) +
           (detail.defense.reason ? ' · ' + esc(detail.defense.reason) : '') +
           '</p>' +
           (canTeach
-            ? form(
+            ? editor(
+                'Cập nhật kết luận',
                 'defense',
                 select('status', 'Kết luận', decisions, detail.defense.status) +
                   note('reason', 'Lý do khi chưa đủ tư cách', 2000, detail.defense.reason || ''),
@@ -328,22 +336,14 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
   function renderThesis(detail) {
     const selected = data.assignments.find((a) => a.id === selectedId);
     output.innerHTML =
-      panel(
-        'Phân công đồ án',
-        data.assignments.length
-          ? `<div class="panel-body">${select(
-              'record',
-              'Nhóm / đề tài',
-              data.assignments.map((a) => ({
-                id: a.id,
-                label: `${a.name || 'Nhóm'} · ${a.title_vi}`,
-              })),
-              selectedId,
-            )}</div>`
-          : empty('Chưa có phân công đồ án.'),
-      ) +
+      (data.assignments.length
+        ? campaignBar(
+            'Phân công đồ án',
+            `<select name="record" aria-label="Nhóm / đề tài">${data.assignments.map((a) => opt(a.id, (a.name || 'Nhóm') + ' · ' + a.title_vi, selectedId)).join('')}</select>`,
+          )
+        : panel('Phân công đồ án', empty('Chưa có phân công đồ án.'))) +
       (selected
-        ? `<p class="panel-body muted">Giảng viên hướng dẫn: ${esc(selected.supervisor)}</p>`
+        ? `<div class="report-caption">${person(selected.supervisor, 'Giảng viên hướng dẫn')}${detail ? badge(detail.members?.length ? detail.members.length + ' thành viên' : selected.is_leader ? 'Trưởng nhóm' : 'Thành viên', 'info') : ''}</div>`
         : '') +
       (detail
         ? panel(
@@ -357,9 +357,9 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
                     .map(
                       (r) => `<details><summary>${esc(r.title)} · Bản ${esc(r.version_number)}
           ${r.is_late ? ' · Trễ ' + esc(r.late_minutes) + ' phút' : ''}</summary>
-          <p>${date(r.submitted_at)}${r.description ? ' · ' + esc(r.description) : ''}</p>
+          <p class="label-note">Đã nộp lúc ${date(r.submitted_at)}</p>${r.description ? `<p>${esc(r.description)}</p>` : ''}
           ${r.original_name ? action('thesis-file', 'Tải báo cáo', r.id, r.original_name) : ''}
-          ${r.feedback.map((f) => `<p>${f.approved === true ? 'Đạt · ' : f.approved === false ? 'Cần sửa · ' : ''}${esc(f.author)} · ${esc(f.content)} · ${date(f.created_at)}</p>`).join('')}
+          ${r.feedback.map((f) => `<div class="hint-box"><div class="item-line"><strong>${esc(f.author)}</strong><small>${date(f.created_at)}</small></div><p>${f.approved === true ? badge('Đạt', 'good') : f.approved === false ? badge('Cần sửa', 'wait') : ''} ${esc(f.content)}</p></div>`).join('')}
           ${
             detail.editable
               ? form(
@@ -383,19 +383,16 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               ${template ? gradeForm('thesis-grade', template, grade, r.id, m.student_id) : empty('Chưa gắn rubric cho mốc này.')}</details>`;
                   })
                   .join('')
-              : r.grades
-                  .map(
-                    (g) =>
-                      `<p>Điểm rubric: ${esc(g.total_score)}/10${g.comment ? ' · ' + esc(g.comment) : ''}</p><ul>${g.criteria.map((criterion, i) => '<li>' + esc(criterion.title) + ' · ' + esc(g.scores[i]) + '/' + esc(criterion.max) + ' (' + esc(criterion.weight) + '%)</li>').join('')}</ul>`,
-                  )
-                  .join('')
+              : r.grades.map((g) => evaluation(g, 'Điểm rubric')).join('')
           }
           </details>`,
                     )
                     .join('')}</div>`
-                : empty('Chưa có báo cáo.')) +
-              progressPanels(detail, selected),
-          )
+                : empty('Chưa có báo cáo.')),
+          ) +
+          '<div class="card-grid">' +
+          progressPanels(detail, selected) +
+          '</div>'
         : '');
   }
 
@@ -449,27 +446,22 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               : empty(esc(data.gate?.reason || 'Chưa mở hồ sơ.')),
           )
         : '') +
-      panel(
-        'Hồ sơ thực tập',
-        data.placements.length
-          ? `<div class="panel-body">${select(
-              'record',
-              'Sinh viên / doanh nghiệp',
-              data.placements.map((x) => ({
-                id: x.id,
-                label: `${x.student_name} · ${x.company_name}`,
-              })),
-              selectedId,
-            )}</div>`
-          : empty('Chưa có hồ sơ.'),
-      ) +
+      (data.placements.length
+        ? campaignBar(
+            'Hồ sơ thực tập',
+            `<select name="record" aria-label="Sinh viên / doanh nghiệp">${data.placements.map((x) => opt(x.id, x.student_name + ' · ' + x.company_name, selectedId)).join('')}</select>`,
+          )
+        : panel('Hồ sơ thực tập', empty('Chưa có hồ sơ.'))) +
       (p
         ? panel(
             esc(p.company_name),
             `<div class="panel-body">
-        <p>${esc(p.student_name)} · ${esc(p.job_title)} · ${esc(placementLabels[p.status] || p.status)}</p>
-        <p>${esc(p.start_date || '—')} đến ${esc(p.end_date || '—')}</p>
-        <p>Giảng viên: ${esc(p.lecturer_name || 'Chưa phân công')} · Mentor: ${esc(p.mentor_name || 'Chưa phân công')}</p>
+            <div class="item-line">${person(p.student_name, p.job_title)}${badge(placementLabels[p.status] || p.status, ['IN_PROGRESS', 'APPROVED', 'COMPLETED'].includes(p.status) ? 'good' : p.status === 'REJECTED' ? 'error' : 'wait')}</div>
+            ${facts([
+              ['Thời gian', shortDate(p.start_date, false) + ' – ' + shortDate(p.end_date, false)],
+              ['Giảng viên', p.lecturer_name || 'Chưa phân công'],
+              ['Người hướng dẫn tại doanh nghiệp', p.mentor_name || 'Chưa phân công'],
+            ])}
         ${p.reject_reason ? `<p>Lý do: ${esc(p.reject_reason)}</p>` : ''}
         ${p.has_evidence && (student || data.manager) ? action('evidence', 'Tải minh chứng', p.id, 'minh-chung.pdf') : ''}
       </div>${
@@ -508,10 +500,9 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
                   .map(
                     (
                       l,
-                    ) => `<details><summary>Tuần ${esc(l.week_number)} · ${l.is_confirmed_by_mentor ? 'Đã xác nhận' : 'Chờ mentor'}</summary>
-          <p>${esc(l.start_date)} đến ${esc(l.end_date)}</p><p>${esc(l.tasks_performed)}</p>
-          <p>Kết quả: ${esc(l.results_achieved || '—')}</p><p>Khó khăn: ${esc(l.difficulties || '—')}</p>
-          ${l.mentor_feedback ? `<p>Mentor: ${esc(l.mentor_feedback)}</p>` : ''}${l.lecturer_feedback ? `<p>Giảng viên: ${esc(l.lecturer_feedback)}</p>` : ''}
+                    ) => `<details><summary>Tuần ${esc(l.week_number)} · ${l.is_confirmed_by_mentor ? badge('Đã xác nhận', 'good') : badge('Chờ doanh nghiệp xác nhận', 'wait')}</summary>
+          <p class="label-note">${shortDate(l.start_date, false)} – ${shortDate(l.end_date, false)}</p><p>${esc(l.tasks_performed)}</p>
+          ${facts([['Kết quả', l.results_achieved || '—'], ['Khó khăn', l.difficulties || '—'], ...(l.mentor_feedback ? [['Doanh nghiệp', l.mentor_feedback]] : []), ...(l.lecturer_feedback ? [['Giảng viên', l.lecturer_feedback]] : [])])}
           ${student && detail.writable && !l.is_confirmed_by_mentor ? action('edit-log', 'Sửa nhật ký', l.week_number) : ''}
           ${
             (mentor || teacher) && detail.writable
@@ -543,9 +534,11 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
               `<div class="panel-body">${
                 detail.reports
                   .map(
-                    (r) => `<p>${esc(r.title)} · Bản ${esc(r.version_number)}
-            ${r.late_minutes ? ' · Trễ ' + esc(r.late_minutes) + ' phút' : ''} · ${date(r.submitted_at)}
-            ${r.description ? ' · ' + esc(r.description) : ''} ${action('intern-file', 'Tải báo cáo', r.id, r.original_name)}</p>`,
+                    (
+                      r,
+                    ) => `<article class="record"><div class="item-line"><strong>${esc(r.title)} · Bản ${esc(r.version_number)}</strong>
+            ${r.late_minutes ? badge('Trễ ' + r.late_minutes + ' phút', 'wait') : badge('Đúng hạn', 'good')}</div><span class="label-note">${date(r.submitted_at)}</span>
+            ${r.description ? `<p>${esc(r.description)}</p>` : ''}<div>${action('intern-file', 'Tải báo cáo', r.id, r.original_name)}</div></article>`,
                   )
                   .join('') || empty('Chưa có báo cáo.')
               }</div>`,
@@ -553,12 +546,8 @@ export async function renderAcademic(page, area, { api, request, esc, notify, ro
           panel(
             'Đánh giá thực tập',
             `<div class="panel-body">${
-              detail.grades
-                .map(
-                  (g) => `<p>${esc(targetLabels[g.evaluator_role])} ·
-          ${esc(g.total_score)}/10${g.comment ? ' · ' + esc(g.comment) : ''}</p><ul>${g.criteria.map((criterion, i) => '<li>' + esc(criterion.title) + ' · ' + esc(g.scores[i]) + '/' + esc(criterion.max) + ' (' + esc(criterion.weight) + '%)</li>').join('')}</ul>`,
-                )
-                .join('') || empty('Chưa có điểm đánh giá.')
+              detail.grades.map((g) => evaluation(g, targetLabels[g.evaluator_role])).join('') ||
+              empty('Chưa có điểm đánh giá.')
             }</div>` +
               (detail.evaluator && detail.writable
                 ? detail.rubric

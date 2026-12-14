@@ -1,8 +1,30 @@
 # Sprint 3-03 · Đăng ký nguyện vọng và ghép cặp
 
+## Ghép sinh viên chưa có nhóm
+
+Trong mốc **Chọn hướng đề tài**, sinh viên đủ điều kiện vào **Nhóm đồ án**. Có thể tự lập nhóm, xin vào nhóm đang tuyển hoặc đăng ký ghép tự động. Khi trưởng nhóm chấp nhận yêu cầu, sinh viên vẫn cần xác nhận lời mời. Lời mời đang chờ giữ một chỗ trong nhóm. Vào nhóm thành công sẽ kết thúc đăng ký ghép, đóng lời mời khác và hủy đề xuất còn chờ của sinh viên đó.
+
+**Ghép nhóm sinh viên** dành cho Admin, Đào tạo và quản lý toàn khoa trong phạm vi đợt. Chọn đợt, xem danh sách chưa có nhóm, đặt ngưỡng và bấm **Chạy thử ghép nhóm**. Chỉ sinh viên tự đăng ký mới được đưa vào tính điểm. Bản thử chưa gửi thông báo. Khi bấm **Công bố và gửi đề xuất**, hệ thống kiểm tra lại dữ liệu và chỉ nhận bản mới nhất. Nếu hồ sơ thay đổi, cần chạy lại. Mỗi đợt có tối đa một lượt đang chờ phản hồi.
+
+| Tiêu chí | Điểm mặc định | Cách tính |
+| --- | ---: | --- |
+| Hướng đề tài | 35 | Có ít nhất một hướng chung sau khi chuẩn hóa |
+| Kỹ năng | 30 | Trung bình tỉ lệ kỹ năng mỗi người mong muốn mà hồ sơ người kia đáp ứng. Người không nhập yêu cầu được tính 50% cho chiều đó |
+| Vai trò | 10 | Hai vai trò khác nhau |
+| Lịch rảnh | 20 | Số buổi chung chia cho số buổi rảnh của người có ít buổi hơn |
+| Hình thức | 5 | Cùng hình thức hoặc có người chọn linh hoạt |
+
+Không ghép trực tuyến với trực tiếp nếu cả hai đều yêu cầu cố định. Phải có buổi chung dù trọng số lịch bằng 0. Điểm làm tròn đến số nguyên, ngưỡng mặc định 60. Khi bật nhóm ba và đợt cho phép, từng cặp phải đạt ngưỡng, cả ba phải có buổi chung, điểm nhóm là trung bình ba điểm cặp trước khi làm tròn. Ví dụ với 5 người có cùng tiêu chí đủ điểm, chế độ cặp tạo 2 đề xuất và giữ 1 người chờ. Bật nhóm ba tạo 1 cặp và 1 nhóm ba.
+
+Hệ thống tối đa hóa số người được ghép, sau đó tổng điểm tính theo từng sinh viên, sau đó ưu tiên người đăng ký sớm. Nếu vẫn hòa, ưu tiên nhiều nhóm hơn. Hướng đề xuất là hướng chung đầu tiên theo thứ tự của trưởng nhóm, hoặc hướng đầu tiên của trưởng nhóm khi không có hướng chung. Người xung phong sớm nhất được đề xuất làm trưởng nhóm. Nếu không ai xung phong, chọn người đăng ký sớm nhất trong nhóm.
+
+Mỗi người vào **Nhóm đồ án** để xem điểm, thành viên, trưởng nhóm và phản hồi trong 24 giờ mặc định, tối đa đến khi mốc chọn hướng đóng. Chỉ khi tất cả đồng ý mới tạo nhóm để đăng ký nguyện vọng. Nếu có người từ chối hoặc hết hạn, sinh viên vẫn ở danh sách chờ và các cặp trong đề xuất đó sẽ không được đề xuất lại trong đợt. Khoa có thể chạy lượt mới sau khi hết đề xuất đang chờ. Sinh viên chưa được ghép có thể sửa hồ sơ, xin vào nhóm đang tuyển hoặc rút đăng ký.
+
+Bộ giải giới hạn thời gian và số tổ hợp để tránh làm treo máy chủ. Nếu bản thử báo quá nhiều tổ hợp, có thể tắt nhóm ba hoặc nâng ngưỡng. Hệ thống không công bố kết quả dở dang.
+
 ## Tạo đầu vào từ giao diện
 
-Sau migration 007, có thể thực hiện luồng mà không cần tạo sẵn nhóm hoặc đề tài. Quản lý Khoa cấu hình một đợt đồ án, nhập danh sách sinh viên đủ điều kiện, mở đợt và thiết lập các mốc chọn hướng, giảng viên gửi đề tài, duyệt và đăng ký nguyện vọng. Cần có hai sinh viên đã được xác minh ở cùng đợt để thử mời thành viên.
+Sau khi áp dụng các migration đến 015, có thể thực hiện luồng mà không cần tạo sẵn nhóm hoặc đề tài. Quản lý Khoa cấu hình một đợt đồ án, nhập danh sách sinh viên đủ điều kiện, mở đợt và thiết lập các mốc chọn hướng, giảng viên gửi đề tài, duyệt và đăng ký nguyện vọng. Cần có hai sinh viên đã được xác minh ở cùng đợt để thử mời thành viên.
 
 1. Sinh viên vào **Nhóm đồ án**, nhập tên và hướng. Trưởng nhóm mời bằng mã sinh viên. Người được mời vào cùng đợt và xác nhận. Hướng và số thành viên được chốt khi nhóm có nguyện vọng hoặc phân công.
 2. Giảng viên vào **Đề tài đồ án**, nhập đề tài và có thể tải PDF tối đa 5 MB. Sinh viên tự đề xuất nếu đợt cho phép. Nếu chưa chọn giảng viên, lưu nháp. Khi chọn giảng viên, đề xuất chuyển sang chờ duyệt.
@@ -20,11 +42,13 @@ Trưởng nhóm chọn thứ tự trong giới hạn `max_wish_choices` của đ
 
 Quản trị, Phòng Đào tạo và quản lý Khoa có quyền toàn bộ đợt vào **Điều phối ghép cặp**. Giảng viên xếp hạng ứng viên cho đề tài mình phụ trách. Hệ thống chỉ nhận lượt ghép sau khi hết mốc nguyện vọng và mọi gia hạn, đồng thời mốc ghép đang mở.
 
-- **Chạy thử:** Chọn Gale–Shapley với nhóm hoặc đề tài đề xuất, Serial Dictatorship theo GPA, hoặc tối ưu chính xác tổng độ hài lòng. Tùy chỉnh thứ tự xét xếp hạng giảng viên, GPA trung bình nhóm, kỹ năng, thời điểm đăng ký và mã trưởng nhóm. Mã/ID cuối cùng phá đồng hạng. GPA dùng dữ liệu hồ sơ hiện có, có thể do sinh viên tự khai. Đợt cần số liệu chính thức phải xác minh GPA hoặc bỏ tiêu chí GPA khi dùng Gale–Shapley.
+- **Chạy thử:** Chọn Gale–Shapley với nhóm hoặc đề tài đề xuất, Serial Dictatorship theo GPA, hoặc tối ưu theo số nhóm, NV1, độ hài lòng và tải hướng dẫn. Tùy chỉnh thứ tự xét xếp hạng giảng viên, GPA trung bình nhóm, kỹ năng, thời điểm đăng ký và mã trưởng nhóm. Khi xét hạng giảng viên, ứng viên có hạng đứng trước ứng viên chưa có hạng. Nếu cả hai chưa có hạng, xét tiếp các tiêu chí đã chọn, rồi thời điểm đăng ký và mã/ID để phá đồng hạng. Kỹ năng được chuẩn hóa và gộp bí danh như JS/JavaScript hay Postgres/PostgreSQL. GPA dùng dữ liệu hồ sơ hiện có, có thể do sinh viên tự khai. Đợt cần số liệu chính thức phải xác minh GPA hoặc bỏ tiêu chí GPA khi dùng Gale–Shapley.
 - **Ràng buộc:** Mỗi đề tài nhận một nhóm, số thành viên xác nhận vừa sức chứa của đề tài và đợt. Giảng viên cần có hạn mức sinh viên và đề tài. Thuật toán chỉ dùng nguyện vọng hợp lệ. Quản lý có thể ghép tay ngoài nguyện vọng khi đáp ứng ràng buộc. Cặp khóa được giữ lại khi chạy lại.
-- **So sánh:** Mỗi bản nháp lưu cấu hình, đầu vào, số nhóm chưa ghép và lý do, số/tỷ lệ trúng từng ưu tiên. Chỉ số cặp bất ổn ở Gale–Shapley đếm những cặp có thể đổi trực tiếp trong giới hạn còn lại, giữ nguyên cặp khóa. Với hạn mức giảng viên dùng chung giữa nhiều đề tài, đây là chỉ số chẩn đoán thực tế, không phải chứng nhận ổn định theo mô hình Gale–Shapley cổ điển. Tối ưu chính xác cộng độ hài lòng hai phía theo ưu tiên của nhóm và thứ hạng đề tài; hỗ trợ tối đa 25 nhóm và giới hạn số nhánh tìm kiếm.
+- **So sánh:** Mỗi bản nháp lưu cấu hình, đầu vào, số nhóm chưa ghép và lý do, số/tỷ lệ trúng từng ưu tiên. Chỉ số cặp bất ổn ở Gale–Shapley đếm những cặp có thể đổi trực tiếp trong giới hạn còn lại, giữ nguyên cặp khóa. Với hạn mức giảng viên dùng chung giữa nhiều đề tài, đây là chỉ số chẩn đoán thực tế, không phải chứng nhận ổn định theo mô hình Gale–Shapley cổ điển. Sau khi đề xuất, cả hai biến thể Gale–Shapley xét lại các suất trống khi giảng viên được giải phóng hạn mức.
+- **Tối ưu** dùng GLPK để lần lượt tối đa hóa số nhóm được ghép, số nhóm đạt NV1, rồi tổng điểm hai phía. Điểm mỗi cặp bằng (6 − thứ tự nguyện vọng) × 1.000 cộng 900 chia thứ hạng ứng viên theo tiêu chí, làm tròn. Khi các mục tiêu trên bằng nhau, giảm số sinh viên lớn nhất mà một giảng viên phụ trách, tính cả cặp khóa và phân công trước. Mỗi tiến trình chạy tối đa hai lượt thử đồng thời. Bộ giải có 30 giây để xác nhận tối ưu. Khi quá hạn, hệ thống báo lỗi để người dùng chọn cách ghép khác.
+- **Giải thích** trong bản nháp hiển thị từng nguyện vọng cho quản lý. Sau công bố, sinh viên xem phản hồi của nhóm mình theo vòng tại trang Nguyện vọng đề tài.
 - **Công bố và xác nhận:** Quản lý công bố bản nháp mới nhất và đặt hạn xác nhận. Thành viên thấy kết quả sau công bố. Chỉ trưởng nhóm xác nhận hoặc từ chối. Khi xác nhận, hệ thống tạo phân công chính thức và cập nhật hạn mức trong cùng giao dịch.
-- **Vòng bổ sung:** Sau khi vòng trước đã được phản hồi hoặc quản lý chốt kết quả quá hạn, chạy thử tiếp để mở vòng mới cho nhóm và đề tài còn lại. Cặp đã xác nhận được giữ nguyên. Các cặp nhóm–đề tài đã bị từ chối hoặc hết hạn không được lặp lại.
+- **Vòng bổ sung:** Hệ thống chốt lời mời quá hạn khi khởi động và mỗi phút. Quản lý cũng có thể chốt thủ công. Khi vòng trước hết lời mời đang chờ, chạy thử tiếp để mở vòng mới cho nhóm và đề tài còn lại. Cặp đã xác nhận được giữ nguyên. Các cặp nhóm–đề tài đã bị từ chối hoặc hết hạn không được lặp lại.
 - **Đề tài tự đề xuất:** Nếu sinh viên đã lưu nháp mà chưa chọn giảng viên, quản lý Bộ môn/Khoa có thể phân công từ màn hình **Đề tài đồ án** trong mốc duyệt. Sau đó giảng viên phụ trách hoặc người quản lý có quyền được duyệt cuối cùng.
 
 | Phương thức | Đường dẫn dưới `/api/v1/campaigns/:id`  | Nội dung                                                                                                             |

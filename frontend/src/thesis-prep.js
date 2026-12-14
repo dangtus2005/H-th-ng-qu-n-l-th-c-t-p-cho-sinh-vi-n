@@ -1,4 +1,6 @@
-import { campaignLabel } from './ui.js';
+import { records } from './records.js';
+import { bindTeams, teamPanel, recruiting } from './team-formation.js';
+import { campaignLabel, campaignBar } from './ui.js';
 
 const statusNames = {
   DRAFT: 'Bản nháp',
@@ -14,6 +16,7 @@ const statusNames = {
 };
 
 export async function renderThesisPrep(page, area, { api, request, esc, notify, role }) {
+  const { person, badge, chips, facts } = records(esc);
   const panel = (title, content) =>
     `<section class="panel"><div class="panel-header"><h2>${title}</h2></div>${content}</section>`;
   const option = (value, label, selected = '') =>
@@ -22,7 +25,17 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
     `<div class="form-actions"><button type="submit" class="primary">${label}</button></div>`;
   const field = (label, name, value, max, required = false) =>
     `<label>${label}<input name="${name}" maxlength="${max}" value="${esc(value)}"${required ? ' required' : ''}></label>`;
-  const status = (value) => esc(statusNames[value] || value);
+  const status = (value) =>
+    badge(
+      statusNames[value] || value,
+      ['APPROVED', 'CONFIRMED', 'ASSIGNED'].includes(value)
+        ? 'good'
+        : ['PENDING', 'PENDING_APPROVAL', 'REVISION_REQUIRED'].includes(value)
+          ? 'wait'
+          : ['DECLINED', 'REJECTED'].includes(value)
+            ? 'error'
+            : 'neutral',
+    );
   const errorBox = (error) => `<p class="screen-error" role="alert">${esc(error.message)}</p>`;
   const ownsForm = (form) => form instanceof HTMLFormElement && form.hasAttribute('data-prep');
   const findTopic = (id) => topics.find((t) => t.id === id);
@@ -82,36 +95,60 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
     area.innerHTML = '<p class="empty">Không có đợt đồ án trong phạm vi của bạn.</p>';
     return;
   }
+  const groupPage = page === 'thesis-groups' || page === 'team-matching';
+  const preferred = groupPage
+    ? campaigns.find((c) => ['OPEN', 'IN_PROGRESS'].includes(c.status))
+    : undefined;
+  const campaignOption = (c) => {
+    const labels = {
+      DRAFT: 'Bản nháp',
+      OPEN: 'Đang mở',
+      IN_PROGRESS: 'Đang thực hiện',
+      DEFENSE: 'Bảo vệ',
+      CLOSED: 'Đã đóng',
+      ARCHIVED: 'Lưu trữ',
+    };
+    const label =
+      groupPage && labels[c.status]
+        ? campaignLabel(c) + ' · ' + labels[c.status]
+        : campaignLabel(c);
+    return option(c.id, label, preferred?.id);
+  };
   area.innerHTML =
-    panel(
+    campaignBar(
       'Đợt đồ án',
-      `<div class="panel-body"><label>Đợt đang xem
-    <select data-prep-campaign>${campaigns.map((c) => option(c.id, campaignLabel(c))).join('')}</select>
-    </label></div>`,
+      `<select aria-label="Đợt đồ án" data-prep-campaign>${campaigns.map(campaignOption).join('')}</select>`,
     ) + '<div data-prep-content aria-live="polite"></div>';
   const campaign = area.querySelector('[data-prep-campaign]');
   const output = area.querySelector('[data-prep-content]');
   const formMarkup = (type, body, label, id = '') =>
     `<form class="panel-body" data-prep="${type}" data-id="${esc(id)}"><div class="form-grid">${body}</div>${buttons(label)}</form>`;
 
-  function renderGroups(data) {
-    const active = data.groups.some((g) => g.confirmation_status === 'CONFIRMED');
-    output.innerHTML =
-      panel(
-        'Nhóm và hướng đề tài',
-        `<p class="panel-body muted">${esc(data.gate.reason)}</p>
-      ${
-        !active && data.gate.allowed
-          ? formMarkup(
+  function renderGroups(data, teams) {
+    const active = data.groups.find((g) => g.confirmation_status === 'CONFIRMED');
+    const availability = active
+      ? 'Bạn đã xác nhận tham gia nhóm trong đợt này. Chỉ sinh viên chưa có nhóm mới có thể tự lập nhóm, đăng ký ghép tự động hoặc xin vào nhóm khác.'
+      : !data.gate.allowed
+        ? 'Chức năng lập nhóm, đăng ký ghép tự động và xin vào nhóm chỉ mở cho sinh viên đủ điều kiện trong mốc chọn hướng đề tài.'
+        : '';
+    const signup = !active ? teamPanel(teams, data.gate, esc) : '';
+    const groupForm =
+      !active && data.gate.allowed
+        ? panel(
+            'Tự lập nhóm',
+            formMarkup(
               'create-group',
               field('Tên nhóm', 'name', '', 150, true) +
                 field('Hướng đề tài', 'research_direction', '', 255, true),
-              'Lập nhóm',
-            )
-          : ''
-      }
-      ${data.groups.length ? '' : '<p class="empty">Bạn chưa có nhóm hoặc lời mời trong đợt này.</p>'}`,
-      ) +
+              'Tự tạo nhóm',
+            ),
+          )
+        : '';
+    output.innerHTML =
+      `<div class="group-notice">${badge(data.gate.reason, data.gate.allowed ? 'good' : 'wait')}
+        ${availability ? `<span>${availability}</span>` : !teams.pending && !data.groups.length ? '<span>Bạn chưa có nhóm. Hãy tự tạo nhóm, đăng ký ghép hoặc xin vào một nhóm đang tuyển.</span>' : ''}
+        ${!active && !teams.pending && teams.groups?.length ? `<button type="button" data-show-groups>Xem ${teams.groups.length} nhóm đang tuyển</button>` : ''}</div>` +
+      (teams.pending ? signup + groupForm : groupForm + signup) +
       data.groups
         .map((g) => {
           const editable = g.is_leader && !g.locked && data.gate.allowed;
@@ -119,9 +156,9 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
           return panel(
             esc(g.name || 'Nhóm đồ án'),
             `<div class="panel-body">
-          <p>Trưởng nhóm: ${esc(g.leader_name)} · ${status(g.confirmation_status)}</p>
-          <p>Hướng: ${esc(g.research_direction || 'Chưa chọn')}</p>
-          ${g.members?.length ? `<ul>${g.members.map((m) => `<li>${esc(m.full_name)} (${esc(m.code)}) · ${status(m.status)}</li>`).join('')}</ul>` : ''}
+          <div class="item-line">${person(g.leader_name, 'Trưởng nhóm')}${status(g.confirmation_status)}</div>
+          <p>Hướng đề tài · <strong>${esc(g.research_direction || 'Chưa chọn')}</strong></p>
+          ${g.members?.length ? `<div class="team-people">${g.members.map((m) => `<div class="item-line">${person(m.full_name, m.code)}${status(m.status)}</div>`).join('')}</div>` : ''}
           ${g.locked && !invite ? '<p class="muted">Nhóm đang khóa thành viên do đã gửi nguyện vọng hoặc đã được phân công.</p>' : ''}
         </div>
         ${
@@ -137,7 +174,8 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
                 field('Mã sinh viên', 'student_code', '', 50, true),
                 'Mời thành viên',
                 g.id,
-              )
+              ) +
+              recruiting(g, esc)
             : ''
         }
         ${
@@ -199,13 +237,17 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
             ? data.topics
                 .map(
                   (row) =>
-                    `<details><summary>${esc(row.title_vi)} · ${status(row.status)}</summary>
-          <p>Tác giả: ${esc(row.author_name)} · Hướng dẫn: ${esc(row.supervisor_name || 'Chờ phân công')}</p>
-          <p>Hướng: ${esc(row.research_field || '—')} · Tối đa ${esc(row.max_students)} sinh viên</p>
+                    `<details><summary><span class="topic-title">${esc(row.title_vi)}</span> ${status(row.status)}</summary>
+          ${facts([
+            ['Tác giả', row.author_name],
+            ['Hướng dẫn', row.supervisor_name || 'Chờ phân công'],
+            ['Hướng đề tài', row.research_field || '—'],
+            ['Số sinh viên tối đa', row.max_students],
+          ])}
           <p>${esc(row.description)}</p>
-          ${row.objectives ? `<p>Mục tiêu: ${esc(row.objectives)}</p>` : ''}
-          ${row.required_skills?.length ? `<p>Kiến thức: ${esc(row.required_skills.join(', '))}</p>` : ''}
-          ${row.technologies?.length ? `<p>Công nghệ: ${esc(row.technologies.join(', '))}</p>` : ''}
+          ${row.objectives ? `<p><strong>Mục tiêu</strong> · ${esc(row.objectives)}</p>` : ''}
+          ${row.required_skills?.length ? `<p>Kiến thức &nbsp; ${chips(row.required_skills)}</p>` : ''}
+          ${row.technologies?.length ? `<p>Công nghệ &nbsp; ${chips(row.technologies)}</p>` : ''}
           ${row.feedback ? `<p>Nhận xét: ${esc(row.feedback)}</p>` : ''}
           <div class="row-actions">
             ${row.has_document ? `<button type="button" data-prep-action="download" data-id="${esc(row.id)}">Tải PDF</button>` : ''}
@@ -242,13 +284,18 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
 
   async function load(editId = '') {
     const id = ++loadId;
-    const section = page === 'thesis-groups' ? 'groups' : 'topics';
+    const section =
+      page === 'team-matching' ? 'team-matching' : page === 'thesis-groups' ? 'groups' : 'topics';
     currentPath = `/campaigns/${campaign.value}/${section}`;
     output.innerHTML = '<p class="loading">Đang tải…</p>';
     try {
-      const data = await api(currentPath);
+      const [data, teams] = await Promise.all([
+        api(currentPath),
+        section === 'groups' ? api('/campaigns/' + campaign.value + '/team-matching/me') : null,
+      ]);
       if (!output.isConnected || loadId !== id) return;
-      if (section === 'groups') renderGroups(data);
+      if (section === 'groups') renderGroups(data, teams);
+      else if (section === 'team-matching') output.innerHTML = teamPanel(data, null, esc);
       else {
         renderTopics(data, editId);
         if (editId) output.querySelector('form[data-prep=topic] input')?.focus();
@@ -338,6 +385,7 @@ export async function renderThesisPrep(page, area, { api, request, esc, notify, 
       if (btn.isConnected) notify(error.message, true);
     }
   });
+  if (groupPage) bindTeams(output, campaign, api, notify, load);
   campaign.addEventListener('change', () => void load());
   await load();
 }

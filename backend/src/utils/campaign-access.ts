@@ -44,12 +44,7 @@ export async function campaignAccess(
   return campaign;
 }
 
-export function integer(value: unknown, label: string, min = 0, max = 1000) {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-    fail(`${label}: số nguyên từ ${min} đến ${max}`);
-  }
-  return value as number;
-}
+export { integer } from './validation';
 
 export function timestamp(value: unknown, label: string) {
   if (

@@ -7,7 +7,9 @@ import { thesisCampaign, thesisWrite } from '../utils/thesis-campaign';
 import { canManageCampaign, timestamp } from '../utils/campaign-access';
 import { audit } from '../utils/audit';
 import { fail, uuid } from '../utils/validation';
-import { algorithms, criteria, matchingModel, solve, summarize } from '../services/matching';
+import { algorithms, criteria, matchingModel, summarize } from '../services/matching';
+import { runPreview } from '../services/matching/worker';
+import { expireOffers } from '../services/matching/expiry';
 import type { Config, Input, Pair } from '../services/matching';
 
 function manager(req: Request) {
@@ -93,7 +95,7 @@ async function snapshot(
     [id, respondingOffer],
   );
   const { rows: quota } = await db.query(
-    `SELECT q.lecturer_id AS supervisor_id,q.max_students-q.current_assigned_students AS students,
+    `SELECT q.lecturer_id AS supervisor_id,q.current_assigned_students AS assigned,q.max_students-q.current_assigned_students AS students,
        q.max_topics-(SELECT count(*)::int FROM thesis_assignments a
          WHERE a.campaign_id=$1 AND a.supervisor_id=q.lecturer_id) AS topics
      FROM lecturer_quotas q WHERE q.campaign_id=$1 ORDER BY q.lecturer_id`,
@@ -177,10 +179,11 @@ async function saveRun(
      VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
     [id, round, req.user!.sub, settings, input, result],
   );
+  const { wish_details, ...summary } = result.stats;
   await audit(db, req, 'SAVE_MATCH_PREVIEW', 'matching_runs', run.id, null, {
     round,
     config: settings,
-    stats: result.stats,
+    stats: summary,
   });
   return run;
 }
@@ -191,7 +194,7 @@ export const list = async (req: Request, res: Response) => {
     const campaign = await thesisCampaign(req, db);
     const gate = await gateState(req, campaign.id, 'MATCHING', db);
     const { rows: history } = await db.query(
-      `SELECT id,round,created_at,published_at,config,result->'stats' AS stats
+      `SELECT id,round,created_at,published_at,config,(result->'stats') - 'wish_details' AS stats
        FROM matching_runs WHERE campaign_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,
       [campaign.id],
     );
@@ -240,8 +243,7 @@ export const preview = async (req: Request, res: Response) => {
       locked,
     };
   });
-  const pairs = solve(input, settings, locked);
-  const result = { pairs, stats: summarize(input, settings, pairs) };
+  const result = await runPreview(input, settings, locked);
   const run = await thesisWrite(req, async (db, campaign) => {
     await openMatching(req, db, campaign);
     const head = await latest(db, campaign.id);
@@ -319,7 +321,11 @@ export const publish = async (req: Request, res: Response) => {
     if (Date.parse(until) <= Date.now()) fail('Hạn xác nhận phải ở tương lai');
     const head = await draft(db, campaign, id);
     const input = await snapshot(db, campaign);
-    if (!equivalent(input, head.input))
+    // Older drafts store only remaining quota, before load balancing was added.
+    const current = head.input.quota.some((q: Input['quota'][number]) => q.assigned !== undefined)
+      ? input
+      : { ...input, quota: input.quota.map(({ assigned, ...remaining }) => remaining) };
+    if (!equivalent(current, head.input))
       fail('Dữ liệu đã đổi. Hãy chạy lại hoặc lưu điều chỉnh trước khi công bố.', 409);
     const pairs: Pair[] = head.result.pairs;
     const model = matchingModel(input, head.config);
@@ -475,18 +481,8 @@ export const respond = async (req: Request, res: Response) => {
 
 export const expire = async (req: Request, res: Response) => {
   manager(req);
-  const count = await thesisWrite(req, async (db, campaign) => {
-    const { rowCount } = await db.query(
-      `UPDATE matching_offers o SET status='EXPIRED',responded_at=now(),responded_by=$2
-       FROM matching_runs r WHERE r.id=o.run_id AND o.campaign_id=$1 AND o.status='PENDING'
-         AND (r.config->>'confirm_until')::timestamptz<=clock_timestamp()`,
-      [campaign.id, req.user!.sub],
-    );
-    if (rowCount)
-      await audit(db, req, 'EXPIRE_MATCH_RESULTS', 'campaigns', campaign.id, null, {
-        expired: rowCount,
-      });
-    return rowCount;
-  });
+  const count = await thesisWrite(req, (db, campaign) =>
+    expireOffers(db,campaign.id,{id:req.user!.sub,role:req.user!.active_role,ip:req.ip}),
+  );
   res.json({ expired: count });
 };

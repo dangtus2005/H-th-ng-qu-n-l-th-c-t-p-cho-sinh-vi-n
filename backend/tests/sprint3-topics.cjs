@@ -681,6 +681,7 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
   if (process.env.QLTH_DISPOSABLE) {
     await call(root + '/enroll', student.token, {});
     await call(root + '/enroll', second.token, {});
+    await require('./team-flow.cjs')({ pool, root, call, admin, student, second, ids, base, createUser });
   }
   const groupA = await call(
     root + '/groups',
@@ -773,7 +774,9 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
   const previous = run.id;
   run = await call(root + '/matching-runs', admin.token, settings, 201);
   check(run.result.pairs.find((p) => p.group_id === groupA.id).locked, true);
-  check((await call(groupPath(groupA), student.token)).offers.length, 0);
+  const privateDraft = await call(groupPath(groupA), student.token);
+  check(privateDraft.offers.length, 0);
+  check(privateDraft.matching_review, null);
   await call(
     root + '/matching-runs/' + previous + '/publish',
     admin.token,
@@ -796,10 +799,61 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
   );
   const published = await call(root + '/matching-runs', admin.token);
   check(published.offers.filter((o) => o.run_id === run.id).length, run.result.pairs.length);
-  const offersA = (await call(groupPath(groupA), student.token)).offers;
+  const groupReview = await call(groupPath(groupA), student.token);
+  check(groupReview.matching_review.details, run.result.stats.wish_details[groupA.id]);
+  check(groupReview.matching_review.details.length, 2);
+  if (process.argv.includes('--browser') && process.env.PLAYWRIGHT_MODULE) {
+    const browser = await require(process.env.PLAYWRIGHT_MODULE).chromium.launch({
+      headless: true,
+      executablePath: process.env.CHROME_BIN,
+    });
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      const visit = async (token, screen, selector) => {
+        await page.context().addCookies([{
+          name: 'qlth_session', value: token, httpOnly: true,
+          domain: new URL(base).hostname, path: '/api/v1',
+        }]);
+        await page.goto(base + '/health');
+        await page.goto(base + '/#' + screen);
+        await page.selectOption(selector, ids.campaign);
+      };
+      await visit(admin.token, 'matching', '[data-match-campaign]');
+      await page.getByText('Giải thích từng nguyện vọng', { exact: true }).click();
+      await page.locator('[data-match-content] details[open] tbody tr').first().waitFor();
+      check(await page.locator('[data-match-content] details[open] tbody tr').count(), 4);
+      await visit(student.token, 'wishes', '[name=wish-campaign]');
+      for (const item of groupReview.matching_review.details) {
+        await page.getByText('Vòng 1 · ' + item.reason, { exact: true }).first().waitFor();
+      }
+      console.log('PASS matching explanations for manager and student in Chrome');
+    } finally {
+      await browser.close();
+    }
+  }
+  const offersA = groupReview.offers;
   const offersB = (await call(groupPath(groupB), second.token)).offers;
   check(offersA.length, 1);
   check(offersB.length, 1);
+  // Simulate the scheduled job twice on the fixture, then roll back for the response tests.
+  const { expireOffers } = require('../dist/services/matching/expiry');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    check(await expireOffers(db, ids.campaign), 0);
+    await db.query(
+      "UPDATE matching_runs SET config=config||jsonb_build_object('confirm_until',now()-interval '1 minute') WHERE id=$1",
+      [run.id],
+    );
+    check(await expireOffers(db, ids.campaign), 2);
+    check(await expireOffers(db, ids.campaign), 0);
+    check((await db.query("SELECT id FROM matching_offers WHERE run_id=$1 AND status='EXPIRED' AND responded_by IS NULL", [run.id])).rowCount, 2);
+    check((await db.query("SELECT id FROM audit_logs WHERE entity_id=$1 AND action='EXPIRE_MATCH_RESULTS' AND actor_id IS NULL", [ids.campaign])).rowCount, 1);
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
   const offerPath = (id) => `${root}/matching-offers/${id}`;
   await call(offerPath(offersA[0].id), second.token, { decision: 'CONFIRMED' }, 404, 'PATCH');
   await call(offerPath(offersA[0].id), student.token, { decision: 'CONFIRMED' }, 200, 'PATCH');
@@ -821,7 +875,7 @@ async function completeWorkflow({ lecturer, student, ineligibleStudent: second, 
     ).rows[0].current_assigned_students,
     1,
   );
-  const round2 = await call(root + '/matching-runs', admin.token, settings, 201);
+  const round2 = await call(root + '/matching-runs', admin.token, { ...settings, algorithm: 'OPTIMAL' }, 201);
   check(round2.round, 2);
   check(round2.result.pairs.length, 1);
   check(round2.result.pairs[0].topic_id, duplicate.id);

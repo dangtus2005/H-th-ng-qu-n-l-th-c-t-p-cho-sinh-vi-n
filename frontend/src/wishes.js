@@ -1,3 +1,4 @@
+import { records } from './records.js';
 import { campaignLabel } from './ui.js';
 
 const statuses = {
@@ -67,6 +68,8 @@ export async function renderWishes(area, { api, esc, notify, role }) {
 
   function showStudent(data, endpoint) {
     const wishes = data.registrations;
+    const review = data.matching_review;
+    const feedback = new Map(review?.details.map((item) => [item.topic_id, item.reason]));
     const canEdit =
       data.group.is_leader &&
       !data.assignment &&
@@ -144,7 +147,11 @@ export async function renderWishes(area, { api, esc, notify, role }) {
         <tbody>${wishes
           .map(
             (r) => `<tr><td>${esc(r.priority_order)}</td><td>${esc(r.title_vi)}</td>
-          <td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.lecturer_response_note || '—')}</td></tr>`,
+          <td>${esc(statuses[r.status] || r.status)}</td><td>${esc(r.lecturer_response_note || (feedback.has(r.topic_id) ? '' : '—'))}${
+            feedback.has(r.topic_id)
+              ? `<p>Vòng ${esc(review.round)} · ${esc(feedback.get(r.topic_id))}</p>`
+              : ''
+          }</td></tr>`,
           )
           .join('')}</tbody>
       </table></div>
@@ -226,8 +233,8 @@ export async function renderWishes(area, { api, esc, notify, role }) {
   }
 
   function showLecturer(wishes, endpoint, gate) {
-    results.innerHTML = `<section class="panel"><div class="panel-header"><h2>Nguyện vọng gửi đến</h2></div>
-      <p class="panel-body small muted">${esc(gate.reason)}</p>
+    const { badge } = records(esc);
+    results.innerHTML = `<section class="panel"><div class="panel-header"><h2>Nguyện vọng gửi đến (${wishes.length})</h2>${badge(gate.reason, gate.allowed ? 'good' : 'wait')}</div>
       <div class="table-wrap"><table class="data-table">
         <thead><tr><th>Đề tài</th><th>Nhóm</th><th>Ưu tiên của nhóm</th><th>Xếp hạng giảng viên</th><th>Kết quả</th></tr></thead>
         <tbody>${wishes
@@ -235,7 +242,7 @@ export async function renderWishes(area, { api, esc, notify, role }) {
             (r) => `<tr>
           <td>${esc(r.title_vi)}</td><td>${esc(r.group_name || r.leader_name)}
             ${r.student_note ? `<p class="small muted">${esc(r.student_note)}</p>` : ''}</td>
-          <td>${esc(r.priority_order)}</td>
+          <td>${badge('NV ' + r.priority_order, 'info')}</td>
           <td>${
             r.status === 'PENDING_LECTURER' && gate.allowed
               ? `<form data-wish-rank="${esc(r.id)}">
@@ -243,7 +250,7 @@ export async function renderWishes(area, { api, esc, notify, role }) {
             <button type="submit">Lưu hạng</button></form>`
               : esc(r.lecturer_rank ?? '—')
           }</td>
-          <td>${esc(statuses[r.status] || r.status)}${esc(r.lecturer_response_note ? ' · ' + r.lecturer_response_note : '')}</td>
+          <td>${badge(statuses[r.status] || r.status, r.status === 'PENDING_LECTURER' ? 'wait' : 'neutral')}${esc(r.lecturer_response_note ? ' · ' + r.lecturer_response_note : '')}</td>
         </tr>`,
           )
           .join('')}</tbody>

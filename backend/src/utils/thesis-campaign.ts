@@ -38,7 +38,7 @@ export async function thesisWrite<T>(
 export async function requireStaffPhase(
   db: DB,
   campaign: any,
-  phase: 'TOPIC_SUBMISSION' | 'TOPIC_APPROVAL',
+  phase: 'TOPIC_SUBMISSION' | 'TOPIC_APPROVAL' | 'DIRECTION_SELECTION',
 ) {
   if (!['OPEN', 'IN_PROGRESS'].includes(campaign.status)) fail('Đợt chưa mở hoặc đã đóng', 403);
   const { rows } = await db.query(
@@ -49,7 +49,11 @@ export async function requireStaffPhase(
   );
   if (!rows[0]?.allowed) {
     fail(
-      phase === 'TOPIC_SUBMISSION' ? 'Mốc đề xuất đề tài chưa mở' : 'Mốc duyệt đề tài chưa mở',
+      phase === 'DIRECTION_SELECTION'
+        ? 'Mốc chọn hướng đề tài chưa mở'
+        : phase === 'TOPIC_SUBMISSION'
+          ? 'Mốc đề xuất đề tài chưa mở'
+          : 'Mốc duyệt đề tài chưa mở',
       403,
     );
   }

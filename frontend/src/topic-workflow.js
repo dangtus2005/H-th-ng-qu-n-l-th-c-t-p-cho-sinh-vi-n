@@ -1,4 +1,5 @@
-import { campaignLabel } from './ui.js';
+import { records } from './records.js';
+import { campaignLabel, campaignBar } from './ui.js';
 
 const reviewerRoles = new Set(['DEPT_HEAD', 'FACULTY_MANAGER', 'TRAINING_DEPT', 'SYSTEM_ADMIN']);
 const workflowRoles = new Set(['STUDENT', 'LECTURER', ...reviewerRoles]);
@@ -18,7 +19,7 @@ export async function renderTopicWorkflow(area, { api, esc, notify, role }) {
   if (!area.isConnected) return;
   if (!campaigns.length) {
     area.innerHTML = panel(
-      'Quy trình đề tài Sprint 3',
+      'Quy trình đề tài',
       '<p class="empty">Không có đợt khóa luận hoặc đợt kết hợp đang mở trong phạm vi của bạn.</p>',
     );
     return;
@@ -31,14 +32,9 @@ export async function renderTopicWorkflow(area, { api, esc, notify, role }) {
     )
     .join('');
   area.innerHTML =
-    panel(
-      'Chọn đợt',
-      `<div class="panel-body">
-        <label>Đợt khóa luận
-          <select data-workflow-campaign>${options}</select>
-        </label>
-        <p class="small muted">Thao tác và danh sách đề tài được giới hạn trong đợt đã chọn.</p>
-      </div>`,
+    campaignBar(
+      'Đợt khóa luận',
+      `<select aria-label="Đợt khóa luận" data-workflow-campaign>${options}</select>`,
     ) + '<div data-workflow-content aria-live="polite"></div>';
 
   const campaignSelect = area.querySelector('[data-workflow-campaign]');
@@ -46,7 +42,24 @@ export async function renderTopicWorkflow(area, { api, esc, notify, role }) {
   let loadId = 0;
   let working = false;
 
-  const listText = (values) => (values?.length ? values.map(esc).join(', ') : '—');
+  const { badge, facts, chips, person } = records(esc);
+  function topicDetails(topic) {
+    return `${facts([
+      ['Lĩnh vực', topic.research_field || '—'],
+      ['Sức chứa', topic.max_students + ' sinh viên'],
+    ])}
+      <p>${esc(topic.description)}</p>
+      ${topic.objectives ? `<div class="hint-box"><strong>Mục tiêu</strong><p>${esc(topic.objectives)}</p></div>` : ''}
+      <div class="topic-requirements">
+        ${[
+          ['Kỹ năng', topic.required_skills],
+          ['Công nghệ', topic.technologies],
+        ]
+          .filter(([, values]) => values?.length)
+          .map(([label, values]) => `<div><strong>${label}</strong>${chips(values)}</div>`)
+          .join('')}
+      </div>`;
+  }
   const errorPanel = (message) =>
     panel(
       'Không thể tải dữ liệu',
@@ -90,17 +103,13 @@ export async function renderTopicWorkflow(area, { api, esc, notify, role }) {
           <div class="panel-header">
             <div>
               <h2>${esc(topic.title_vi)}</h2>
-              <p class="small muted">Người gửi: ${esc(topic.proposer_name)} (${esc(topic.proposer_code)}) · Bộ môn: ${esc(topic.department_name)}</p>
+              ${topic.title_en ? `<p class="small muted">${esc(topic.title_en)}</p>` : ''}
             </div>
-            <span class="tag">Chờ duyệt</span>
+            ${badge('Chờ duyệt', 'wait')}
           </div>
           <div class="panel-body">
-            ${topic.title_en ? `<p><strong>Tên tiếng Anh:</strong> ${esc(topic.title_en)}</p>` : ''}
-            <p><strong>Mô tả:</strong> ${esc(topic.description)}</p>
-            ${topic.objectives ? `<p><strong>Mục tiêu:</strong> ${esc(topic.objectives)}</p>` : ''}
-            <p><strong>Lĩnh vực:</strong> ${esc(topic.research_field || '—')} · <strong>Sức chứa:</strong> ${esc(topic.max_students)} sinh viên</p>
-            <p><strong>Kỹ năng:</strong> ${listText(topic.required_skills)}</p>
-            <p><strong>Công nghệ:</strong> ${listText(topic.technologies)}</p>
+            ${person(topic.proposer_name, [topic.proposer_code, topic.department_name].filter(Boolean).join(' · '))}
+            ${topicDetails(topic)}
             <form class="panel-body" data-workflow="review" data-topic-id="${esc(topic.id)}">
               <label>Nhận xét<textarea name="feedback_comment" maxlength="4000" placeholder="Không bắt buộc"></textarea></label>
               <p class="screen-error" data-workflow-error role="alert" hidden></p>
@@ -130,15 +139,11 @@ export async function renderTopicWorkflow(area, { api, esc, notify, role }) {
               <h2>${esc(topic.title_vi)}</h2>
               ${topic.title_en ? `<p class="small muted">${esc(topic.title_en)}</p>` : ''}
             </div>
-            <span class="tag">Đã duyệt</span>
+            ${badge('Đã duyệt', 'good')}
           </div>
           <div class="panel-body">
-            <p><strong>Giảng viên hướng dẫn:</strong> ${esc(topic.supervisor_name)}</p>
-            <p><strong>Lĩnh vực:</strong> ${esc(topic.research_field || '—')} · <strong>Số sinh viên tối đa:</strong> ${esc(topic.max_students)}</p>
-            <p>${esc(topic.description)}</p>
-            ${topic.objectives ? `<p><strong>Mục tiêu:</strong> ${esc(topic.objectives)}</p>` : ''}
-            <p><strong>Kỹ năng:</strong> ${listText(topic.required_skills)}</p>
-            <p><strong>Công nghệ:</strong> ${listText(topic.technologies)}</p>
+            ${person(topic.supervisor_name, 'Giảng viên hướng dẫn')}
+            ${topicDetails(topic)}
           </div>
         </section>`,
       )

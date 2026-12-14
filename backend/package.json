@@ -12,6 +12,6 @@
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test tests/auth.test.cjs tests/matching.test.cjs"
+    "test": "npm run build && node --test tests/auth.test.cjs tests/matching.test.cjs tests/team-matching.test.cjs"
   }
 }

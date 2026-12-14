@@ -1,3 +1,5 @@
+import { campaignBar, icon } from './ui.js';
+import { records, shortDate } from './records.js';
 const labels = {
   THESIS_REVIEWER: 'Phản biện',
   THESIS_COUNCIL: 'Hội đồng',
@@ -17,6 +19,7 @@ const labels = {
   REJECTED: 'Từ chối',
 };
 export async function renderDefense(page, area, { api, request, esc, notify, role }) {
+  const { badge, facts, person } = records(esc);
   const defense = page === 'defense',
     campaigns = (await api('/master-data/campaigns')).filter(
       (c) => !defense || c.type !== 'INTERNSHIP',
@@ -30,7 +33,7 @@ export async function renderDefense(page, area, { api, request, esc, notify, rol
   const note = (key, label, required = true) =>
     `<label class="span-2">${label}<textarea name="${key}" ${required ? 'required' : ''}></textarea></label>`;
   const panel = (title, body) =>
-    `<section class="panel"><header class="panel-header"><h3>${esc(title)}</h3></header><div class="panel-body">${body}</div></section>`;
+    `<section class="panel"><header class="panel-header"><h2>${esc(title)}</h2></header><div class="panel-body">${body}</div></section>`;
   const form = (action, body, button) =>
     `<form data-action="${esc(action)}"><div class="form-grid">${body}</div><div class="form-actions"><button class="primary">${button}</button></div></form>`;
   if (!campaigns.length) {
@@ -38,8 +41,10 @@ export async function renderDefense(page, area, { api, request, esc, notify, rol
     return;
   }
   area.innerHTML =
-    panel('Chọn đợt', `<select aria-label="Đợt" data-campaign>${options(campaigns)}</select>`) +
-    '<div data-content></div>';
+    campaignBar(
+      'Chọn đợt',
+      `<select aria-label="Đợt" data-campaign>${options(campaigns)}</select>`,
+    ) + '<div data-content></div>';
   const picker = area.querySelector('[data-campaign]'),
     out = area.querySelector('[data-content]');
   let serial = 0,
@@ -83,7 +88,9 @@ export async function renderDefense(page, area, { api, request, esc, notify, rol
         const path = '/defense/' + a.id + '/',
           members = a.members || [],
           students = a.students || [];
-        let body = `<p>${esc(a.title_vi)} · Hướng dẫn: ${esc(a.supervisor)}</p>`;
+        let body = `<div class="record"><div class="item-line">${person(a.supervisor, 'Giảng viên hướng dẫn')}
+          ${a.schedule_id ? badge(a.meeting_minutes_qa ? 'Đã có biên bản' : 'Đã xếp lịch', 'good') : badge('Chưa xếp lịch', 'wait')}</div>
+          <h3>${esc(a.title_vi)}</h3></div>`;
         if (!a.schedule_id) {
           if (d.manager && a.status === 'ALLOWED_TO_DEFEND') {
             const normalize = (v) =>
@@ -119,9 +126,12 @@ export async function renderDefense(page, area, { api, request, esc, notify, rol
                   select('secretary_id', 'Thư ký', choices),
                 'Xếp lịch bảo vệ',
               );
-          } else body += '<p>Chưa có lịch bảo vệ.</p>';
+          }
         } else {
-          body += `<p><strong>${esc(a.council)}</strong> · ${esc(a.room)} · ${esc(new Date(a.start_time).toLocaleString('vi-VN'))} đến ${esc(new Date(a.end_time).toLocaleTimeString('vi-VN'))}</p><ul>${members.map((m) => '<li>' + labels[m.position] + ' · ' + esc(m.name) + '</li>').join('')}</ul>`;
+          body += `<div class="board-meta"><strong>${esc(a.council)}</strong>
+            <span>${icon('building')}${esc(a.room)}</span><span>${icon('calendar')}${shortDate(a.start_time, false)}</span>
+            <span>${icon('clock')}${[a.start_time, a.end_time].map((t) => new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })).join(' – ')}</span></div>
+            ${facts(members.map((m) => [labels[m.position], m.name]))}`;
           for (const s of students) {
             for (const slot of ['THESIS_REVIEWER', 'THESIS_COUNCIL']) {
               const prior = d.grades.find(
@@ -278,37 +288,31 @@ export async function renderDefense(page, area, { api, request, esc, notify, rol
             .map((r) => {
               const waiting = ['PENDING', 'APPROVED_STEP_1'].includes(r.status);
               const first = r.status === 'PENDING' && r.payload_data.adviser;
-              let body =
-                '<p>' +
-                esc(r.requester) +
-                ' · ' +
-                esc(labels[r.status] || r.status) +
-                '</p><p>' +
-                esc(r.reason) +
-                '</p>';
-              if (r.target_label) body += '<p>Đề nghị: ' + esc(r.target_label) + '</p>';
-              if (r.payload_data.until)
-                body +=
-                  '<p>Hạn đề nghị: ' +
-                  esc(new Date(r.payload_data.until).toLocaleString('vi-VN')) +
-                  '</p>';
+              let body = `<div class="record"><div class="item-line">${person(r.requester, 'Người gửi đơn')}${badge(labels[r.status] || r.status, waiting ? 'wait' : r.status === 'APPROVED_FINAL' ? 'good' : 'neutral')}</div>
+              <p>${esc(r.reason)}</p>
+              ${r.target_label || r.payload_data.until ? facts([...(r.target_label ? [['Đề nghị', r.target_label]] : []), ...(r.payload_data.until ? [['Hạn đề nghị', shortDate(r.payload_data.until)]] : [])]) : ''}</div>`;
               for (const v of [r.step1_comment, r.final_comment])
                 if (v) body += '<p>' + esc(v) + '</p>';
               if (waiting && (d.student || (d.manager ? !first : first)))
-                body += form(
-                  '/exceptions/' + r.id,
-                  select(
-                    'decision',
-                    'Xử lý',
-                    d.student
-                      ? [{ id: 'cancel', name: 'Rút đơn' }]
-                      : [
-                          { id: 'approve', name: 'Đồng ý' },
-                          { id: 'reject', name: 'Từ chối' },
-                        ],
-                  ) + note('comment', 'Ý kiến'),
-                  'Lưu quyết định',
-                );
+                body +=
+                  '<details><summary>' +
+                  (d.student ? 'Rút đơn' : 'Xử lý đơn') +
+                  '</summary>' +
+                  form(
+                    '/exceptions/' + r.id,
+                    select(
+                      'decision',
+                      'Xử lý',
+                      d.student
+                        ? [{ id: 'cancel', name: 'Rút đơn' }]
+                        : [
+                            { id: 'approve', name: 'Đồng ý' },
+                            { id: 'reject', name: 'Từ chối' },
+                          ],
+                    ) + note('comment', 'Ý kiến'),
+                    'Lưu quyết định',
+                  ) +
+                  '</details>';
               return panel(labels[r.type] || r.type, body);
             })
             .join('')

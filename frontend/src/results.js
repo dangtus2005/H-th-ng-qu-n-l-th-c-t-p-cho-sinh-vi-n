@@ -1,4 +1,5 @@
-import { campaignLabel } from './ui.js';
+import { records, shortDate } from './records.js';
+import { campaignLabel, campaignBar } from './ui.js';
 
 const labels = {
   THESIS_REVIEWER:'Phản biện', THESIS_COUNCIL:'Hội đồng',
@@ -50,11 +51,8 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
       return;
     }
     area.innerHTML =
-      panel(
-        'Đợt đang xem',
-        `<div class="panel-body"><label>Đợt<select data-result-campaign>
-      ${campaigns.map((c) => `<option value="${esc(c.id)}">${esc(campaignLabel(c))}</option>`).join('')}</select></label></div>`,
-      ) + '<div data-result-content aria-live="polite"></div>';
+      campaignBar('Đợt đang xem',`<select aria-label="Đợt đang xem" data-result-campaign>
+      ${campaigns.map((c) => `<option value="${esc(c.id)}">${esc(campaignLabel(c))}</option>`).join('')}</select>`) + '<div data-result-content aria-live="polite"></div>';
     campaign = area.querySelector('[data-result-campaign]');
     output = area.querySelector('[data-result-content]');
   }
@@ -64,8 +62,7 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
     return panel(
       'Tiến độ đợt',
       `<div class="panel-body">
-      <p>Nhóm đã có phân công: <strong>${esc(s.matched)}/${esc(s.groups)}</strong> · Chưa phân công: ${esc(s.unmatched)} · Chờ xác nhận ghép: ${esc(s.awaiting_confirmation)}</p>
-      <p>Hồ sơ thực tập đã duyệt: <strong>${esc(s.placements)}</strong> · Chờ duyệt: ${esc(s.waiting_placements)}</p>
+      ${records(esc).metrics([['Đã phân công',s.matched+'/'+s.groups,'users','teal'],['Chưa phân công',s.unmatched,'users'],['Chờ xác nhận',s.awaiting_confirmation,'clock','amber'],['Thực tập đã duyệt',s.placements,'briefcase','teal'],['Thực tập chờ duyệt',s.waiting_placements,'clock','amber']])}
       ${btn('progress', 'Tải tiến độ CSV')} ${btn('progress-xlsx','Tải tiến độ Excel')}</div>
       ${
         s.reports.length
@@ -136,8 +133,8 @@ export async function renderResults(page, area, { api, request, esc, notify }) {
         data.length
           ? `<div class="panel-body">${data
               .map(
-                (n) => `<article>
-        <p><strong>${esc(n.title)}</strong> · ${date(n.created_at)}</p><p>${esc(n.content)}</p>
+                (n) => `<article class="record">
+        <div class="item-line"><strong>${esc(n.title)}</strong><span class="label-note">${shortDate(n.created_at)}</span></div><p>${esc(n.content)}</p>
         <div class="row-actions">${
           n.type === 'MATCH_RESULT'
             ? '<a href="#wishes">Xem kết quả ghép</a>'

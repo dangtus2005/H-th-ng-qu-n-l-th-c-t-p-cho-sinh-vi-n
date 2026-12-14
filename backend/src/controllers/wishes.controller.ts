@@ -88,7 +88,7 @@ export const groupResults = async (req: Request, res: Response) => {
   requireRole(req, 'STUDENT');
   const campaign = await campaignAccess(req, req.params.id);
   const group = await groupForStudent(req, campaign.id, uuid(req.params.groupId, 'Nhóm'), pool);
-  const [gate, wishes, topics, assignment, offers] = await Promise.all([
+  const [gate, wishes, topics, assignment, offers, published] = await Promise.all([
     gateState(req, campaign.id, 'WISH_REGISTRATION'),
     pool.query(
       `SELECT r.id,r.topic_id,r.priority_order,r.status,r.student_note,r.lecturer_response_note,
@@ -108,6 +108,13 @@ export const groupResults = async (req: Request, res: Response) => {
     ),
     assignmentFor(pool, campaign.id, group.id),
     groupOffers(pool, campaign.id, group.id),
+    pool.query(
+      `SELECT round, result->'stats'->'wish_details'->($2::text) AS details
+       FROM matching_runs WHERE campaign_id=$1 AND published_at IS NOT NULL
+         AND (result->'stats'->'wish_details') ? ($2::text)
+       ORDER BY round DESC LIMIT 1`,
+      [campaign.id,group.id],
+    ),
   ]);
   res.json({
     group: {
@@ -118,6 +125,7 @@ export const groupResults = async (req: Request, res: Response) => {
     gate,
     max_wish_choices: wishLimit(campaign.max_wish_choices),
     registrations: wishes.rows,
+    matching_review: published.rows[0]?.details ? published.rows[0] : null,
     topics: topics.rows,
     assignment,
     offers,

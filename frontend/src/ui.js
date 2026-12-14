@@ -10,6 +10,17 @@ export function campaignLabel(campaign) {
 }
 
 const paths = {
+  chart: '<path d="M4 3v17h17M9 15v-5m5 5V5m5 10v-3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  link: '<path d="m10 13 4-4m-6 2-2 2a4 4 0 0 0 6 6l3-3m1-3 2-2a4 4 0 0 0-6-6L9 8"/>',
+  briefcase:
+    '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 12q9 4 18 0m-9 0v3"/>',
+  message:
+    '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/>',
+  refresh: '<path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>',
+  bell: '<path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5ZM10 21h4"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  print: '<path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6Z"/>',
   school: '<path d="m3 9 9-6 9 6-9 6-9-6Z"/><path d="M6 11v6l6 4 6-4v-6M21 9v7"/>',
   users:
     '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -51,7 +62,15 @@ export const icon = (name) =>
     ${paths[name] || paths.grid}
   </svg>`;
 
+export function campaignBar(title, control) {
+  return `<section class="panel campaign-bar"><h2>${icon('calendar')}${title}</h2>${control}</section>`;
+}
+
 export const pageIcons = {
+  dashboard: 'chart',
+  'team-matching': 'link',
+  defense: 'school',
+  exceptions: 'message',
   profile: 'user',
   'bulk-import': 'upload',
   users: 'users',
@@ -61,10 +80,10 @@ export const pageIcons = {
   wishes: 'book',
   matching: 'users',
   'thesis-reports': 'file',
-  internships: 'building',
+  internships: 'briefcase',
   rubrics: 'book',
-  results: 'file',
-  notifications: 'history',
+  results: 'chart',
+  notifications: 'bell',
   'thesis-groups': 'users',
   'thesis-topics': 'file',
   'topic-workflow': 'file',
@@ -85,17 +104,20 @@ export function enhanceUI(root) {
       return;
     }
     const text = heading.textContent.toLocaleLowerCase('vi');
-    const name = /thêm|tạo/.test(text)
-      ? 'plus'
-      : /sửa/.test(text)
-        ? 'edit'
-        : /mật khẩu|khôi phục/.test(text)
-          ? 'lock'
-          : /excel|tải lên/.test(text)
-            ? 'upload'
-            : /nhật ký/.test(text)
-              ? 'history'
-              : 'layers';
+    const name =
+      [
+        [/công việc|đề tài|báo cáo/, 'file'],
+        [/thành viên|sinh viên|nhóm/, 'users'],
+        [/lịch|thời gian/, 'calendar'],
+        [/nhật ký/, 'history'],
+        [/bảo vệ|hội đồng/, 'school'],
+        [/đánh giá|điểm|thống kê|tiến độ/, 'chart'],
+        [/thực tập/, 'briefcase'],
+        [/thêm|tạo/, 'plus'],
+        [/sửa/, 'edit'],
+        [/mật khẩu|khôi phục/, 'lock'],
+        [/excel|tải lên/, 'upload'],
+      ].find(([pattern]) => pattern.test(text))?.[1] || 'layers';
     heading.insertAdjacentHTML('afterbegin', icon(name));
   });
   root.querySelectorAll('button').forEach((button) => {
@@ -129,4 +151,44 @@ export function enhanceUI(root) {
       button.classList.add('danger');
     }
   });
+}
+
+// Keep column headings with values when a wide table stacks on small screens.
+// Only simple tables are eligible. Tables with grouped headers retain their layout.
+function labelColumns(table) {
+  if (!table.tHead || table.tHead.rows.length !== 1 || table.querySelector('[rowspan],[colspan]'))
+    return;
+  const headers = Array.from(table.tHead.rows[0].cells, (c) => c.textContent.trim());
+  if (headers.length < 2 || headers.some((h) => !h)) return;
+  table.classList.add('stackable');
+  for (const heading of table.tHead.rows[0].cells) heading.scope = 'col';
+  for (const section of table.tBodies) {
+    for (const row of section.rows) {
+      for (const cell of row.cells) cell.dataset.column = headers[cell.cellIndex] || '';
+    }
+  }
+}
+
+// Campaign changes replace the contents of the current view without changing routes.
+export function watchWorkspace(area) {
+  const observer = new MutationObserver((changes) => {
+    const roots = new Set();
+    for (const change of changes) {
+      if (
+        [...change.addedNodes].some(
+          (node) => node instanceof HTMLElement && !node.matches('option'),
+        )
+      ) {
+        roots.add(change.target);
+      }
+    }
+    for (const root of roots) {
+      if (!root.isConnected) continue;
+      enhanceUI(root);
+      root.querySelectorAll('table').forEach(labelColumns);
+      const table = root.closest('table');
+      if (table) labelColumns(table);
+    }
+  });
+  observer.observe(area, { childList: true, subtree: true });
 }
